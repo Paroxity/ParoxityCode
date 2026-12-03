@@ -55,8 +55,8 @@ export function ComposerModelControl(props: {
       ? "Ultrathink"
       : reasoning.type === "boolean"
         ? reasoning.currentValue === true
-          ? gt("{label} On", { label: reasoning.label })
-          : gt("{label} Off", { label: reasoning.label })
+          ? gt`${{ label: reasoning.label }} On`
+          : gt`${{ label: reasoning.label }} Off`
         : getProviderOptionCurrentLabel(reasoning, props.selection, props.reportedSelection);
   const contextWindowDescriptor =
     descriptors.find((descriptor) => descriptor.id === "contextWindow") ?? null;
@@ -69,7 +69,7 @@ export function ComposerModelControl(props: {
     : null;
   const fast = display?.speedLabel === "Fast" || display?.speedLabel === "Ultrafast";
   const badge = props.modelOption?.providerBadge;
-  const label = props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
+  const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const providerNameLabel = badge
     ? providerInstanceNameLabel({
         provider: props.modelOption?.providerDriver,
@@ -83,7 +83,7 @@ export function ComposerModelControl(props: {
   return (
     <Pressable
       accessibilityLabel={[
-        gt("Model and reasoning settings"),
+        gt`Model and reasoning settings`,
         label,
         badge?.showBadge ? badge.displayName : null,
         display?.label,

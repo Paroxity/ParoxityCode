@@ -13,9 +13,10 @@ export { canonicalizePullRequestUrl as canonicalizeGitCafePullRequestUrl } from 
 
 /**
  * GitHub comes first as the client default for unknown hosts. GitCafe, TanStack Source, Origin
- * and Tangled claim URLs first: GitHub and Forgejo accept the same routes on any hostname. TanStack
- * Source is a private beta: every reader knows its URLs, and only a server with its flag on offers
- * the forge.
+ * and Tangled claim URLs first: GitHub and Forgejo accept the same routes on any hostname. GitLab's
+ * `/-/` routes claim before GitHub's, which a nested project path can also match. TanStack Source
+ * is a private beta: every reader knows its URLs, and only a server with its flag on offers the
+ * forge.
  */
 export const builtInSourceControlDefinitions = makeSourceControlDefinitionRegistry(
   [
@@ -36,6 +37,7 @@ export const builtInSourceControlDefinitions = makeSourceControlDefinitionRegist
       CursorOrigin.definition.kind,
       Tangled.definition.kind,
       AzureDevOps.definition.kind,
+      GitLab.definition.kind,
     ],
     recognizeRemotesIn: [
       GitCafe.definition.kind,

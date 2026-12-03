@@ -10,12 +10,12 @@ export function pullRequestDiffScope(params: PullRequestDiffParams, resolve: Mes
   if (round?.since !== undefined)
     return {
       key: `since:${round.since}:${round.number}`,
-      title: resolve(msg("Changes since round {number}", { number: round.since })),
+      title: resolve(msg`Changes since round ${{ number: round.since }}`),
     };
   if (round)
     return {
       key: `round:${round.number}`,
-      title: resolve(msg("Round {number} changes", { number: round.number })),
+      title: resolve(msg`Round ${{ number: round.number }} changes`),
     };
   return { key: "all", title: resolve(msg("Changes")) };
 }

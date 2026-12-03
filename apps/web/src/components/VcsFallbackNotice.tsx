@@ -24,7 +24,7 @@ export function VcsFallbackNotice(props: {
       <span className="flex-1">{props.notice}</span>
       <button
         type="button"
-        aria-label={gt("Dismiss repository fallback notice")}
+        aria-label={gt`Dismiss repository fallback notice`}
         className="shrink-0 underline underline-offset-2"
         onClick={() => setDismissed(fingerprint)}
       >

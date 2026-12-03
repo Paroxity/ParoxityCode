@@ -8,7 +8,7 @@ import type {
 import { summarizeChangedFiles } from "@t3tools/shared/changedFileKind";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import { resolveVcsUnsupportedReason, type VcsTerminology } from "@t3tools/shared/vcs";
-import { msg } from "gt-react";
+import { msg, select } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
@@ -119,12 +119,12 @@ export function formatGitActionElapsed(
 
   const elapsedSeconds = Math.max(0, Math.floor((nowMs - startedAtMs) / 1_000));
   if (elapsedSeconds < 60) {
-    return resolve(msg("{seconds}s", { seconds: elapsedSeconds }));
+    return resolve(msg`${{ seconds: elapsedSeconds }}s`);
   }
 
   const minutes = Math.floor(elapsedSeconds / 60);
   const seconds = elapsedSeconds % 60;
-  return resolve(msg("{minutes}m {seconds}s", { minutes, seconds }));
+  return resolve(msg`${{ minutes }}m ${{ seconds }}s`);
 }
 
 export function buildMenuItems(
@@ -139,11 +139,11 @@ export function buildMenuItems(
       id: item.id,
       label:
         item.id === "commit"
-          ? resolve(msg("Commit", { $context: "verb, git action" }))
+          ? resolve(msg({ context: "verb, git action" })`Commit`)
           : item.id === "push"
-            ? resolve(msg("Push", { $context: "verb, git action" }))
+            ? resolve(msg({ context: "verb, git action" })`Push`)
             : resolve(
-                msg("Create {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+                msg`Create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
               ),
       disabled: item.disabled,
       icon: item.id,
@@ -214,60 +214,36 @@ export function getMenuActionDisabledReason(
     case "pr_no_ref":
       return jj
         ? resolve(
-            msg(
-              "No bookmark here: create one before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`No bookmark here: create one before creating a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           )
         : resolve(
-            msg(
-              "Detached HEAD: check out a branch before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`Detached HEAD: check out a branch before creating a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           );
     case "pr_no_origin":
       return resolve(
-        msg(
-          'Add an "origin" remote before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.',
-          { term },
-        ),
+        msg`Add an "origin" remote before creating a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
       );
     case "pr_nothing":
       return jj
         ? resolve(
-            msg(
-              "No local changes to include in a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`No local changes to include in a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           )
         : resolve(
-            msg(
-              "No local commits to include in a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`No local commits to include in a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           );
     case "pr_behind":
       return jj
         ? resolve(
-            msg(
-              "Bookmark is behind upstream. Pull/rebase before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`Bookmark is behind upstream. Pull/rebase before creating a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           )
         : resolve(
-            msg(
-              "Branch is behind upstream. Pull/rebase before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`Branch is behind upstream. Pull/rebase before creating a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           );
     // Web lists no pull request item once one is open, so only the create copy applies.
     case "view_pr_unavailable":
     case "pr_unavailable":
       return resolve(
-        msg(
-          "Create {term, select, mr {merge request} cr {change request} other {pull request}} is currently unavailable.",
-          { term },
-        ),
+        msg`Create ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })} is currently unavailable.`,
       );
   }
 }
@@ -309,28 +285,28 @@ export function resolveQuickAction(
     // Web's policy never views an open pull request here; the header links it.
     case "open_pr":
       return {
-        label: resolve(msg("Commit", { $context: "verb, git action" })),
+        label: resolve(msg({ context: "verb, git action" })`Commit`),
         disabled: true,
         kind: "show_hint",
         hint: webQuickActionHint("up_to_date", gitStatus, term, resolve),
       };
     case "run_action": {
       const labels = {
-        commit: () => resolve(msg("Commit", { $context: "verb, git action" })),
+        commit: () => resolve(msg({ context: "verb, git action" })`Commit`),
         commit_push: () => resolve(msg("Commit & push")),
         commit_push_pr: () =>
           resolve(
-            msg("Commit, push & {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+            msg`Commit, push & ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
           ),
-        push: () => resolve(msg("Push", { $context: "verb, git action" })),
+        push: () => resolve(msg({ context: "verb, git action" })`Push`),
         push_rewrite: () =>
-          resolve(msg("Push rewrite", { $context: "verb, replaces the pushed versions" })),
+          resolve(msg({ context: "verb, replaces the pushed versions" })`Push rewrite`),
         push_create_pr: () =>
           resolve(
-            msg("Push & create {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+            msg`Push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
           ),
         create_pr: () =>
-          resolve(msg("Create {term, select, mr {MR} cr {change request} other {PR}}", { term })),
+          resolve(msg`Create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`),
       };
       return {
         label: labels[state.label](),
@@ -343,12 +319,12 @@ export function resolveQuickAction(
       return {
         label:
           state.label === "push"
-            ? resolve(msg("Push", { $context: "verb, git action" }))
+            ? resolve(msg({ context: "verb, git action" })`Push`)
             : state.label === "sync"
               ? jj
                 ? resolve(msg("Sync bookmark"))
                 : resolve(msg("Sync ref"))
-              : resolve(msg("Commit", { $context: "verb, git action" })),
+              : resolve(msg({ context: "verb, git action" })`Commit`),
         disabled: true,
         kind: "show_hint",
         hint: webQuickActionHint(state.hint, gitStatus, term, resolve),
@@ -375,16 +351,10 @@ function webQuickActionHint(
     case "no_ref":
       return jj
         ? resolve(
-            msg(
-              "No bookmark here: create one before pushing or opening a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`No bookmark here: create one before pushing or opening a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           )
         : resolve(
-            msg(
-              "Create and checkout a ref before pushing or opening a {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
-            ),
+            msg`Create and checkout a ref before pushing or opening a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}.`,
           );
     // Web publishes the repository instead of hinting at a missing remote.
     case "no_origin":
@@ -423,59 +393,39 @@ export function resolveDefaultBranchActionDialogCopy(
         ? {
             title: resolve(msg("Commit & push to default bookmark?")),
             description: resolve(
-              msg(
-                'This action will commit and push changes on "{branch}". You can continue on this bookmark or create a feature bookmark and run the same action there.',
-                { branch },
-              ),
+              msg`This action will commit and push changes on "${{ branch }}". You can continue on this bookmark or create a feature bookmark and run the same action there.`,
             ),
-            continueLabel: resolve(msg("Commit & push to {branch}", { branch })),
+            continueLabel: resolve(msg`Commit & push to ${{ branch }}`),
           }
         : {
             title: resolve(msg("Push to default bookmark?")),
             description: resolve(
-              msg(
-                'This action will push local changes on "{branch}". You can continue on this bookmark or create a feature bookmark and run the same action there.',
-                { branch },
-              ),
+              msg`This action will push local changes on "${{ branch }}". You can continue on this bookmark or create a feature bookmark and run the same action there.`,
             ),
-            continueLabel: resolve(msg("Push to {branch}", { branch })),
+            continueLabel: resolve(msg`Push to ${{ branch }}`),
           };
     }
     return input.includesCommit
       ? {
           title: resolve(
-            msg(
-              "Commit, push & create {term, select, mr {MR} cr {change request} other {PR}} from default bookmark?",
-              { term },
-            ),
+            msg`Commit, push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })} from default bookmark?`,
           ),
           description: resolve(
-            msg(
-              'This action will commit, push, and create a {term, select, mr {merge request} cr {change request} other {pull request}} on "{branch}". You can continue on this bookmark or create a feature bookmark and run the same action there.',
-              { term, branch },
-            ),
+            msg`This action will commit, push, and create a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })} on "${{ branch }}". You can continue on this bookmark or create a feature bookmark and run the same action there.`,
           ),
           continueLabel: resolve(
-            msg("Commit, push & create {term, select, mr {MR} cr {change request} other {PR}}", {
-              term,
-            }),
+            msg`Commit, push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
           ),
         }
       : {
           title: resolve(
-            msg(
-              "Push & create {term, select, mr {MR} cr {change request} other {PR}} from default bookmark?",
-              { term },
-            ),
+            msg`Push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })} from default bookmark?`,
           ),
           description: resolve(
-            msg(
-              'This action will push local changes and create a {term, select, mr {merge request} cr {change request} other {pull request}} on "{branch}". You can continue on this bookmark or create a feature bookmark and run the same action there.',
-              { term, branch },
-            ),
+            msg`This action will push local changes and create a ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })} on "${{ branch }}". You can continue on this bookmark or create a feature bookmark and run the same action there.`,
           ),
           continueLabel: resolve(
-            msg("Push & create {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+            msg`Push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
           ),
         };
   }
@@ -485,62 +435,56 @@ export function resolveDefaultBranchActionDialogCopy(
       return {
         title: resolve(msg("Commit & push to default ref?")),
         description: resolve(
-          msg(
-            'This action will commit and push changes on "{branch}". You can continue on this ref or create a feature ref and run the same action there.',
-            { branch },
-          ),
+          msg`This action will commit and push changes on "${{ branch }}". You can continue on this ref or create a feature ref and run the same action there.`,
         ),
-        continueLabel: resolve(msg("Commit & push to {branch}", { branch })),
+        continueLabel: resolve(msg`Commit & push to ${{ branch }}`),
       };
     }
     return {
       title: resolve(msg("Push to default ref?")),
       description: resolve(
-        msg(
-          'This action will push local commits on "{branch}". You can continue on this ref or create a feature ref and run the same action there.',
-          { branch },
-        ),
+        msg`This action will push local commits on "${{ branch }}". You can continue on this ref or create a feature ref and run the same action there.`,
       ),
-      continueLabel: resolve(msg("Push to {branch}", { branch })),
+      continueLabel: resolve(msg`Push to ${{ branch }}`),
     };
   }
 
   if (input.includesCommit) {
     return {
       title: resolve(
-        msg(
-          "Commit, push & create {term, select, mr {MR} cr {change request} other {PR}} from default ref?",
-          { term },
-        ),
+        msg`Commit, push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })} from default ref?`,
       ),
       description: resolve(
-        msg(
-          'This action will commit, push, and create a {term, select, mr {merge request} cr {change request} other {pull request}} on "{branch}". You can continue on this ref or create a feature ref and run the same action there.',
-          { term, branch },
-        ),
+        msg`This action will commit, push, and create a ${select(
+          { term },
+          {
+            mr: "merge request",
+            cr: "change request",
+            other: "pull request",
+          },
+        )} on "${{ branch }}". You can continue on this ref or create a feature ref and run the same action there.`,
       ),
       continueLabel: resolve(
-        msg("Commit, push & create {term, select, mr {MR} cr {change request} other {PR}}", {
-          term,
-        }),
+        msg`Commit, push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
       ),
     };
   }
   return {
     title: resolve(
-      msg(
-        "Push & create {term, select, mr {MR} cr {change request} other {PR}} from default ref?",
-        { term },
-      ),
+      msg`Push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })} from default ref?`,
     ),
     description: resolve(
-      msg(
-        'This action will push local commits and create a {term, select, mr {merge request} cr {change request} other {pull request}} on "{branch}". You can continue on this ref or create a feature ref and run the same action there.',
-        { term, branch },
-      ),
+      msg`This action will push local commits and create a ${select(
+        { term },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )} on "${{ branch }}". You can continue on this ref or create a feature ref and run the same action there.`,
     ),
     continueLabel: resolve(
-      msg("Push & create {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+      msg`Push & create ${select({ term }, { mr: "MR", cr: "change request", other: "PR" })}`,
     ),
   };
 }
@@ -559,33 +503,21 @@ export function resolveFeatureBranchUnavailableReason(
   if (!input.hasWorkingTreeChanges) {
     if (jj) {
       return resolve(
-        msg(
-          "There are no changes to commit, so a feature bookmark can't be named. Create a bookmark yourself or continue on {branch}.",
-          { branch: input.branchName },
-        ),
+        msg`There are no changes to commit, so a feature bookmark can't be named. Create a bookmark yourself or continue on ${{ branch: input.branchName }}.`,
       );
     }
     return resolve(
-      msg(
-        "There are no changes to commit, so a feature branch can't be named. Create a branch yourself or continue on {branch}.",
-        { branch: input.branchName },
-      ),
+      msg`There are no changes to commit, so a feature branch can't be named. Create a branch yourself or continue on ${{ branch: input.branchName }}.`,
     );
   }
   if (input.action === "push" || input.action === "create_pr") {
     if (jj) {
       return resolve(
-        msg(
-          "This action doesn't commit your changes, so a feature bookmark can't be named. Create a bookmark yourself or continue on {branch}.",
-          { branch: input.branchName },
-        ),
+        msg`This action doesn't commit your changes, so a feature bookmark can't be named. Create a bookmark yourself or continue on ${{ branch: input.branchName }}.`,
       );
     }
     return resolve(
-      msg(
-        "This action doesn't commit your changes, so a feature branch can't be named. Create a branch yourself or continue on {branch}.",
-        { branch: input.branchName },
-      ),
+      msg`This action doesn't commit your changes, so a feature branch can't be named. Create a branch yourself or continue on ${{ branch: input.branchName }}.`,
     );
   }
   return null;

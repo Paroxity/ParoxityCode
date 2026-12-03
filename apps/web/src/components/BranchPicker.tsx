@@ -34,6 +34,7 @@ export function BranchPicker({
   isFetchingNextPage,
   onLoadNext,
   statusText,
+  isLoadingRefs = false,
   notice,
   originControl,
   popupProps,
@@ -54,6 +55,7 @@ export function BranchPicker({
   isFetchingNextPage: boolean;
   onLoadNext: () => void;
   statusText: string | null;
+  isLoadingRefs?: boolean;
   notice?: string | null | undefined;
   originControl?: { checked: boolean; onCheckedChange: (checked: boolean) => void } | undefined;
   popupProps: Omit<ComponentProps<typeof ComboboxPopup>, "children">;
@@ -110,7 +112,7 @@ export function BranchPicker({
       {children}
       <ComboboxPopup {...popupProps}>
         <ComboboxSearchInput
-          placeholder={terminology.kind === "jj" ? gt("Search bookmarks...") : gt("Search refs...")}
+          placeholder={terminology.kind === "jj" ? gt`Search bookmarks...` : gt`Search refs...`}
           value={query}
           onChange={(event) => {
             onQueryChange(event.target.value);
@@ -131,9 +133,11 @@ export function BranchPicker({
           }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <ComboboxEmpty>
-            {terminology.kind === "jj" ? <T>No bookmarks found.</T> : <T>No refs found.</T>}
-          </ComboboxEmpty>
+          {!isLoadingRefs ? (
+            <ComboboxEmpty>
+              {terminology.kind === "jj" ? <T>No bookmarks found.</T> : <T>No refs found.</T>}
+            </ComboboxEmpty>
+          ) : null}
           <div className="relative flex min-h-0 w-full max-h-56 flex-1 flex-col overflow-hidden">
             <ComboboxListVirtualized className="flex size-full min-h-0 min-w-0 flex-col">
               <LegendList<string>
@@ -180,8 +184,8 @@ export function BranchPicker({
                     size="sm"
                     aria-label={
                       terminology.kind === "jj"
-                        ? gt("Start workspace from remote")
-                        : gt("Start worktree from remote")
+                        ? gt`Start workspace from remote`
+                        : gt`Start worktree from remote`
                     }
                     onCheckedChange={(checked) => originControl.onCheckedChange(Boolean(checked))}
                   />
@@ -237,15 +241,15 @@ export function BranchPickerRefItem({
   const hasSecondaryWorktree =
     refName.worktreePath && activeProjectCwd && refName.worktreePath !== activeProjectCwd;
   const badge = refName.current
-    ? gt("current", { $context: "git ref badge, the checked-out branch" })
+    ? gt({ context: "git ref badge, the checked-out branch" })`current`
     : hasSecondaryWorktree
       ? terminology.kind === "jj"
-        ? gt("workspace", { $context: "jj bookmark badge, checked out in another workspace" })
-        : gt("worktree", { $context: "git ref badge, checked out in another worktree" })
+        ? gt({ context: "jj bookmark badge, checked out in another workspace" })`workspace`
+        : gt({ context: "git ref badge, checked out in another worktree" })`worktree`
       : refName.isRemote
-        ? gt("remote", { $context: "git ref badge, a remote branch" })
+        ? gt({ context: "git ref badge, a remote branch" })`remote`
         : refName.isDefault
-          ? gt("default", { $context: "git ref badge, the default branch" })
+          ? gt({ context: "git ref badge, the default branch" })`default`
           : null;
   return (
     <ComboboxItem

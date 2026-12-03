@@ -234,7 +234,7 @@ export const definition = defineSourceControl({
   checkoutCommand: ({ number }) => `tg pr checkout ${number}`,
   changeRequestCloseCommand: /\btg\s+pr\s+(?:merge|close)\b/u,
   changeRequestCreateCommand: /\btg\s+pr\s+create\b/u,
-  authorProfileUrl: (login) =>
+  authorProfileUrl: ({ login }) =>
     login.length > 0 ? `https://${TANGLED_WEB_HOST}/${encodeURIComponent(login)}` : null,
   reviewSummaryRequired: () => false,
   checkoutCommandArgument: () => null,

@@ -149,7 +149,7 @@ vi.mock("./chat/ThreadDetailsPrRows", () => ({
 vi.mock("../lib/openPullRequestLink", () => ({
   useOpenPrLink: () => vi.fn(),
 }));
-vi.mock(import("../state/revisionedQuery"), async (original) => ({
+vi.mock(import("@t3tools/client-runtime/state/revisionedQuery"), async (original) => ({
   ...(await original()),
   revisionedQuery: ((query: unknown) => query) as never,
 }));

@@ -14,11 +14,12 @@ import { useState, type ReactNode } from "react";
 
 import { T3AppIcon } from "~/components/T3AppIcon";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -35,9 +36,6 @@ const failureMessage = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : String(error);
 };
-
-const expiryTime = (expiresAt: number) =>
-  new Date(expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 function ExternalLink(props: { readonly href: string; readonly children: ReactNode }) {
   return (
@@ -100,6 +98,9 @@ export function SourceControlAppSignInSettings({
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const expiryTime = (expiresAt: number) =>
+    formatShortTimestamp(new Date(expiresAt).toISOString(), timestampFormat);
   const host = appSignIn.hosts[0] ?? "";
   const accountFormId = `${definition.kind}-app-sign-in-${environmentId}`;
   const { signIns, tokens } = useEnvironmentSettings(environmentId, (settings) =>
@@ -186,16 +187,16 @@ export function SourceControlAppSignInSettings({
             Signed in as
             <RedactedSensitiveText
               value={account}
-              ariaLabel={gt("Signed-in {host} account", { host: definition.label })}
-              revealTooltip={gt("Show account")}
-              hideTooltip={gt("Hide account")}
+              ariaLabel={gt`Signed-in ${{ host: definition.label }} account`}
+              revealTooltip={gt`Show account`}
+              hideTooltip={gt`Hide account`}
             />
           </T>
         </span>
       ) : tokenOverrides ? (
-        gt("Signed in, but the token saved below is used while it can be read.")
+        gt`Signed in, but the token saved below is used while it can be read.`
       ) : (
-        gt("Signed in")
+        gt`Signed in`
       );
     action = (
       <Button size="xs" variant="outline" disabled={!canSignIn} onClick={() => void signOut()}>
@@ -205,8 +206,8 @@ export function SourceControlAppSignInSettings({
   } else if (waiting !== null) {
     subtitle =
       userCode === undefined
-        ? gt("Approve the sign-in in your browser to finish.")
-        : gt("Approve the app on {host} to finish signing in.", { host: definition.label });
+        ? gt`Approve the sign-in in your browser to finish.`
+        : gt`Approve the app on ${{ host: definition.label }} to finish signing in.`;
     action = (
       <Button
         size="xs"
@@ -223,7 +224,7 @@ export function SourceControlAppSignInSettings({
     // Translates the GitHub definition's English `summary`.
     subtitle =
       definition.kind === "github"
-        ? gt("A far higher GitHub API rate limit than a personal token or gh login.")
+        ? gt`A far higher GitHub API rate limit than a personal token or gh login.`
         : appSignIn.summary;
     action = (
       <Button
@@ -234,9 +235,7 @@ export function SourceControlAppSignInSettings({
         onClick={appSignIn.account === undefined ? () => void signIn() : undefined}
       >
         {state.status === "starting" ? <Spinner /> : null}
-        {state.status === "failed"
-          ? gt("Try again")
-          : gt("Sign in with {host}", { host: definition.label })}
+        {state.status === "failed" ? gt`Try again` : gt`Sign in with ${{ host: definition.label }}`}
       </Button>
     );
   }
@@ -288,7 +287,7 @@ export function SourceControlAppSignInSettings({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Copy code")}
+              aria-label={gt`Copy code`}
               onClick={() => copyToClipboard(userCode, undefined)}
             >
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}

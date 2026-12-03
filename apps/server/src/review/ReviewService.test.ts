@@ -32,6 +32,9 @@ function makeDriver(
       resolveCleanHead: () => Effect.die("unexpected driver resolveCleanHead"),
       captureHeadCheckpoint: () => Effect.die("unexpected driver captureHeadCheckpoint"),
       hasCheckpointRef: () => Effect.die("unexpected driver hasCheckpointRef"),
+      copyCheckpointRef: () => Effect.die("unexpected driver copyCheckpointRef"),
+      copyCheckpointRefIfUnchanged: () =>
+        Effect.die("unexpected driver copyCheckpointRefIfUnchanged"),
       restoreCheckpoint: () => Effect.die("unexpected driver restoreCheckpoint"),
       diffCheckpoints: () => Effect.die("unexpected driver diffCheckpoints"),
       listAuthoredPaths: () => Effect.die("unexpected driver listAuthoredPaths"),

@@ -1,6 +1,6 @@
 import type { PullRequestRound, PullRequestRoundSelection } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 export interface PullRequestRoundOption {
   /** "Changes since round 2" keeps its key when a new round lands, and then ends at that one. */
@@ -22,7 +22,7 @@ const latestRound = (rounds: ReadonlyArray<PullRequestRound> | undefined) =>
 /** Empty unless the host kept more than one round, the only case with a choice to make. */
 export function pullRequestRoundOptions(
   rounds: ReadonlyArray<PullRequestRound> | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<PullRequestRoundOption> {
   const latest = latestRound(rounds);
   const earlier = (rounds ?? [])
@@ -34,19 +34,19 @@ export function pullRequestRoundOptions(
     {
       key: LATEST_KEY,
       kind: "round",
-      label: resolve(msg("Round {number} (latest)", { number: latest })),
+      label: resolve(msg`Round ${{ number: latest }} (latest)`),
       selection: null,
     },
     ...earlier.map((number) => ({
       key: `round:${number}`,
       kind: "round" as const,
-      label: resolve(msg("Round {number}", { number })),
+      label: resolve(msg`Round ${{ number }}`),
       selection: { number },
     })),
     ...earlier.map((since) => ({
       key: `since:${since}`,
       kind: "since" as const,
-      label: resolve(msg("Changes since round {number}", { number: since })),
+      label: resolve(msg`Changes since round ${{ number: since }}`),
       selection: { number: latest, since },
     })),
   ];

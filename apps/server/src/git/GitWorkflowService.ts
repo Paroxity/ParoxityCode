@@ -177,7 +177,15 @@ export class GitWorkflowService extends Context.Service<
     readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
+    readonly updateWorktreeSubmodules: (input: {
+      readonly cwd: string;
+      readonly worktreePath: string;
+    }) => Effect.Effect<void, GitCommandError>;
     readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+    readonly resolvePublishedBranchRef: (
+      cwd: string,
+      branch: string,
+    ) => Effect.Effect<string | null, GitCommandError>;
     readonly resolveDefaultBranchName: (
       cwd: string,
       remoteName: string,
@@ -701,6 +709,24 @@ export const make = Effect.gen(function* () {
           jjWorkflow.createWorktree(worktreeInput, options),
       })(input);
     }),
+    // Submodules exist only in Git worktrees, including one inside a colocated jj project.
+    updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
+      function (input) {
+        return resolveWorkspaceKind(input.cwd, input.worktreePath).pipe(
+          commandRouting.mapDetectError("GitWorkflowService.updateWorktreeSubmodules", input.cwd),
+          Effect.flatMap((kind) =>
+            kind === null
+              ? commandRouting.notARepository(
+                  "GitWorkflowService.updateWorktreeSubmodules",
+                  input.cwd,
+                )
+              : kind === "git"
+                ? gitManager.updateWorktreeSubmodules(input)
+                : Effect.void,
+          ),
+        );
+      },
+    ),
     listLocalBranchNames: Effect.fn("GitWorkflowService.listLocalBranchNames")(function (cwd) {
       return route("GitWorkflowService.listLocalBranchNames", commandRouting, {
         git: () => git.listLocalBranchNames(cwd),
@@ -745,6 +771,25 @@ export const make = Effect.gen(function* () {
                     detail: "No git remote is configured for this repository.",
                   }),
               ),
+            ),
+        })({ cwd });
+      },
+    ),
+    // jj tracks one remote bookmark per remote, under the branch's own name.
+    resolvePublishedBranchRef: Effect.fn("GitWorkflowService.resolvePublishedBranchRef")(
+      function (cwd, branch) {
+        return route("GitWorkflowService.resolvePublishedBranchRef", commandRouting, {
+          git: () => git.resolvePublishedBranchRef(cwd, branch),
+          jj: () =>
+            jj.resolvePrimaryRemoteName(cwd).pipe(
+              Effect.flatMap((remoteName) => {
+                if (remoteName === null) return Effect.succeed(null);
+                const refName = `refs/remotes/${remoteName}/${branch}`;
+                return jjWorkflow
+                  .hasCommit({ cwd, refName })
+                  .pipe(Effect.map((exists) => (exists ? refName : null)));
+              }),
+              Effect.orElseSucceed(() => null),
             ),
         })({ cwd });
       },
@@ -796,11 +841,8 @@ export const make = Effect.gen(function* () {
       return resolveWorkspaceKind(input.cwd, input.path).pipe(
         commandRouting.mapDetectError("GitWorkflowService.removeWorktree", input.cwd),
         Effect.flatMap((kind) =>
-          kind === null
-            ? commandRouting.notARepository("GitWorkflowService.removeWorktree", input.cwd)
-            : kind === "git"
-              ? git.removeWorktree(input)
-              : jjWorkflow.removeWorktree(input),
+          // A bare project has no work tree to detect; the driver checks the worktree belongs to `cwd`.
+          kind === "jj" ? jjWorkflow.removeWorktree(input) : git.removeWorktree(input),
         ),
       );
     }),

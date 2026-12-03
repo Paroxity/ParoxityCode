@@ -269,9 +269,12 @@ export function matchesBranchHeadContext(
 
   const expectedHead = resolveExpectedHeadIdentity(headContext);
   const pullRequestHead = resolvePullRequestHeadIdentity(pr);
+  // A same-repo PR's head is the repository the host listed it from; the remote URL may
+  // still carry that repository's name from before a rename.
+  const isSameRepository = !headContext.isCrossRepository && pr.isCrossRepository === false;
 
   if (expectedHead.repositoryNameWithOwner) {
-    if (pullRequestHead.repositoryNameWithOwner) {
+    if (pullRequestHead.repositoryNameWithOwner && !isSameRepository) {
       if (expectedHead.repositoryNameWithOwner !== pullRequestHead.repositoryNameWithOwner) {
         return false;
       }
@@ -350,6 +353,23 @@ function shortenSha(sha: string | undefined): string | null {
   return sha.slice(0, SHORT_SHA_LENGTH);
 }
 
+const textGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Cut at a grapheme boundary: never a mark off its letter, half a flag or a joined emoji.
+export function cutText(value: string, end: number): string {
+  const boundaries = [0];
+  for (const { index, segment } of textGraphemes.segment(value)) {
+    if (index + segment.length > end) break;
+    boundaries.push(index + segment.length);
+  }
+  // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
+  let cut = boundaries.pop() ?? 0;
+  while (cut > 0 && /^\p{M}/u.test(value.slice(cut, cut + 2))) {
+    cut = boundaries.pop() ?? 0;
+  }
+  return value.slice(0, cut);
+}
+
 function truncateText(
   value: string | undefined,
   maxLength = TOAST_DESCRIPTION_MAX,
@@ -357,10 +377,7 @@ function truncateText(
   if (!value) return undefined;
   if (value.length <= maxLength) return value;
   if (maxLength <= 3) return "...".slice(0, maxLength);
-  return `${value
-    .slice(0, Math.max(0, maxLength - 3))
-    .replace(/[\uD800-\uDBFF]$/u, "")
-    .trimEnd()}...`;
+  return `${cutText(value, Math.max(0, maxLength - 3)).trimEnd()}...`;
 }
 
 function withDescription(title: string, description: string | undefined) {
@@ -705,10 +722,12 @@ const resolveRemoteRepositoryContext = Effect.fn("resolveRemoteRepositoryContext
 
   const remoteUrl = yield* lookups.readRemoteUrl(cwd, remoteName);
   let repositoryNameWithOwner = parseRepositoryNameWithOwnerFromRemoteUrl(remoteUrl);
+  // A URL path the generic parser can't settle (a mount, or percent escapes) is the host's to read.
   if (
     remoteUrl !== null &&
     /^https?:\/\//iu.test(remoteUrl) &&
-    (repositoryNameWithOwner?.split("/").length ?? 0) > 2
+    ((repositoryNameWithOwner?.split("/").length ?? 0) > 2 ||
+      repositoryNameWithOwner?.includes("%"))
   ) {
     const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
     const kind = sourceControlDefinitions.recognizeRemote(remoteUrl)?.kind;
@@ -1169,6 +1188,19 @@ const readThreadContext = Effect.fnUntraced(
     ),
 );
 
+/** The worktree found for a named head can change branch before each read of its status. */
+export const requireHeadBranch = Effect.fn("GitManager.requireHeadBranch")(function* (
+  input: { readonly cwd: string; readonly headBranch?: string | undefined },
+  branch: string | null,
+) {
+  if (input.headBranch === undefined || input.headBranch === branch) return;
+  return yield* new GitManagerError({
+    operation: "createPullRequest",
+    cwd: input.cwd,
+    detail: `${input.headBranch} is no longer checked out at ${input.cwd}. No pull request was opened. Try again.`,
+  });
+});
+
 /** The inputs both ways of opening a change request share: the stacked action's and the direct one. */
 interface OpenChangeRequestInput {
   readonly cwd: string;
@@ -1182,6 +1214,8 @@ interface OpenChangeRequestInput {
   /** A configured push remote the commits went to while the branch tracks its upstream. */
   readonly pushRemoteRef?: { readonly remoteName: string; readonly upstreamRef: string };
   readonly draft?: boolean;
+  /** The branch the caller pushed; the checkout can switch before status is read. */
+  readonly expectedRefName?: string | undefined;
 }
 
 /** Opens a change request for the pushed branch, or returns the one already open. */
@@ -1205,6 +1239,7 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
 
   const provider = input.provider ?? (yield* providers.resolve({ cwd: reads.providerCwd }));
   const terms = sourceControlDefinitions.get(provider.kind).changeRequest;
+  yield* requireHeadBranch({ cwd, headBranch: input.expectedRefName }, reads.refName);
   const branch = reads.refName ?? input.fallbackRefName;
   if (!branch) {
     return yield* new GitManagerError({

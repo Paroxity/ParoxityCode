@@ -206,6 +206,27 @@ export const makeJjCheckpointOps = (deps: JjCheckpointDeps): VcsDriver.VcsCheckp
       return (yield* resolveRefCommit(gitDir, input.cwd, input.checkpointRef)) !== null;
     }),
 
+    copyCheckpointRef: Effect.fn("JjVcsDriver.checkpoints.copyCheckpointRef")(function* (input) {
+      const operation = "JjVcsDriver.checkpoints.copyCheckpointRef";
+      const gitDir = yield* deps.ensureGitDir(operation, input.cwd);
+      const commit = yield* resolveRefCommit(gitDir, input.cwd, input.fromCheckpointRef);
+      if (commit === null) return false;
+      // An empty old value creates the ref only if it is absent.
+      const written = yield* colocatedGitCommand(
+        deps.process,
+        operation,
+        { gitDir, cwd: input.cwd },
+        ["update-ref", input.toCheckpointRef, commit, ""],
+        { allowNonZeroExit: true },
+      );
+      return (
+        written.exitCode === 0 ||
+        (yield* resolveRefCommit(gitDir, input.cwd, input.toCheckpointRef)) !== null
+      );
+    }),
+    // A jj capture snapshots the working copy anyway, so there is no cheaper unchanged check.
+    copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
+
     restoreCheckpoint: Effect.fn("JjVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
       const operation = "JjVcsDriver.checkpoints.restoreCheckpoint";
       const gitDir = yield* deps.ensureGitDir(operation, input.cwd);

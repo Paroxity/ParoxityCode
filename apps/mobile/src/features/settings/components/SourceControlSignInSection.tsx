@@ -56,7 +56,7 @@ export function AppSignInRow(props: {
   const [pending, setPending] = useState<SourceControlSignInPrompt | "starting" | null>(null);
 
   const cancelButton = {
-    text: gt("Cancel"),
+    text: gt`Cancel`,
     style: "cancel" as const,
     onPress: () => {
       attempt.current = null;
@@ -69,26 +69,20 @@ export function AppSignInRow(props: {
     const { userCode } = prompt;
     if (userCode === undefined) {
       Dialog.alert(
-        gt("Waiting for approval"),
-        gt(
-          "Approve {app} in your browser. The server finishes signing in even if you leave the app.",
-          { app: appSignIn.appName },
-        ),
-        [cancelButton, { text: gt("Open again"), onPress: () => openUrl(prompt.verificationUri) }],
+        gt`Waiting for approval`,
+        gt`Approve ${{ app: appSignIn.appName }} in your browser. The server finishes signing in even if you leave the app.`,
+        [cancelButton, { text: gt`Open again`, onPress: () => openUrl(prompt.verificationUri) }],
       );
       return;
     }
     void Clipboard.setStringAsync(userCode).catch(() => undefined);
     Dialog.alert(
       userCode,
-      gt(
-        "Enter this code on {host}, then approve {app}. It is copied. The server finishes signing in even if you leave the app.",
-        { host: label, app: appSignIn.appName },
-      ),
+      gt`Enter this code on ${{ host: label }}, then approve ${{ app: appSignIn.appName }}. It is copied. The server finishes signing in even if you leave the app.`,
       [
         cancelButton,
         {
-          text: gt("Open {host}", { host: label }),
+          text: gt`Open ${{ host: label }}`,
           onPress: () => openUrl(prompt.verificationUri),
         },
       ],
@@ -103,7 +97,7 @@ export function AppSignInRow(props: {
     });
     if (started._tag !== "Success") {
       setPending(null);
-      Dialog.alert(gt("Could not start the sign-in"), failureMessage(started.cause));
+      Dialog.alert(gt`Could not start the sign-in`, failureMessage(started.cause));
       return;
     }
     const prompt = started.value;
@@ -116,7 +110,7 @@ export function AppSignInRow(props: {
     attempt.current = null;
     setPending(null);
     if (finished._tag !== "Success") {
-      Dialog.alert(gt("Sign-in did not finish"), failureMessage(finished.cause));
+      Dialog.alert(gt`Sign-in did not finish`, failureMessage(finished.cause));
     }
   };
 
@@ -133,11 +127,11 @@ export function AppSignInRow(props: {
 
   const askForAccount = (account: NonNullable<SourceControlAppSignIn["account"]>) =>
     Dialog.prompt({
-      title: gt("Sign in to {host}", { host: label }),
+      title: gt`Sign in to ${{ host: label }}`,
       message: account.label,
       placeholder: account.placeholder,
       initialValue: "",
-      confirmText: gt("Continue"),
+      confirmText: gt`Continue`,
       onConfirm: (value) => {
         if (value.trim() !== "") void signIn(value.trim());
       },
@@ -149,17 +143,14 @@ export function AppSignInRow(props: {
       Dialog.alert(
         appSignIn.appName,
         installUrl === undefined
-          ? gt("Signed in.")
-          : gt(
-              "Signed in. {host} requests use the app's higher rate limit, in repositories where the app is installed.",
-              { host: label },
-            ),
+          ? gt`Signed in.`
+          : gt`Signed in. ${{ host: label }} requests use the app's higher rate limit, in repositories where the app is installed.`,
         [
           ...(installUrl === undefined
             ? []
-            : [{ text: gt("Install on an organization"), onPress: () => openUrl(installUrl) }]),
-          { text: gt("Sign out"), style: "destructive", onPress: signOut },
-          { text: gt("Cancel"), style: "cancel" },
+            : [{ text: gt`Install on an organization`, onPress: () => openUrl(installUrl) }]),
+          { text: gt`Sign out`, style: "destructive", onPress: signOut },
+          { text: gt`Cancel`, style: "cancel" },
         ],
       );
     } else if (pending !== null && pending !== "starting") {
@@ -177,14 +168,14 @@ export function AppSignInRow(props: {
       label={props.label}
       value={
         signedIn
-          ? gt("Signed in")
+          ? gt`Signed in`
           : pending === "starting"
-            ? gt("Starting…")
+            ? gt`Starting…`
             : pending === null
-              ? gt("Sign in")
+              ? gt`Sign in`
               : pending.userCode === undefined
-                ? gt("Waiting for approval")
-                : gt("Enter {code}", { code: pending.userCode })
+                ? gt`Waiting for approval`
+                : gt`Enter ${{ code: pending.userCode }}`
       }
       disabled={props.disabled}
       onPress={onPress}
