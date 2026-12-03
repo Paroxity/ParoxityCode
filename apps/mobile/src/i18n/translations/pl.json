@@ -12709,6 +12709,8 @@
   "09c38219cc596953": "Rozwija dokończone wątki.",
   "e7de49df44a55333": "Porzuć",
   "4eee0e126aaba815": "Odrzuć powiadomienie o obudzeniu",
+  "3b5b5a99c61ce092": "Obudzony",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": ["Porzuć ", ["title"]],
   "70989c70aca57392": "Niewysłane",
   "6ca37631ec036fbf": "Otwiera szkic w composerze nowego zadania. Przesuń w lewo, aby porzucić.",
@@ -12835,7 +12837,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Obudzony",
   "c28d4acb59f3bc45": "wiadomości w kolejce do wysłania",
   "c222cb94d9e147e5": "ponowne generowanie tytułu",
   "9d8419ae066f8832": "Zmień kolejność",

@@ -11686,6 +11686,8 @@
   "09c38219cc596953": "Expande as threads concluídas.",
   "e7de49df44a55333": "Descartar",
   "4eee0e126aaba815": "Dispensar notificação de despertar",
+  "3b5b5a99c61ce092": "Despertou",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": ["Descartar ", ["title"]],
   "70989c70aca57392": "Não enviadas",
   "6ca37631ec036fbf": "Abre o rascunho no editor de nova tarefa. Deslize para a esquerda para descartar.",
@@ -11806,7 +11808,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Despertou",
   "c28d4acb59f3bc45": "mensagens na fila para envio",
   "c222cb94d9e147e5": "regenerando título",
   "9d8419ae066f8832": "Reordenar",

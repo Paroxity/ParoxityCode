@@ -11685,6 +11685,8 @@
   "09c38219cc596953": "Expande los hilos resueltos.",
   "e7de49df44a55333": "Descartar",
   "4eee0e126aaba815": "Descartar notificación de reactivación",
+  "3b5b5a99c61ce092": "Reactivado",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": ["Descartar ", ["title"]],
   "70989c70aca57392": "Sin enviar",
   "6ca37631ec036fbf": "Abre el borrador en el cuadro de mensaje de la tarea nueva. Desliza a la izquierda para descartarlo.",
@@ -11809,7 +11811,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Reactivado",
   "c28d4acb59f3bc45": "mensajes en cola para enviar",
   "c222cb94d9e147e5": "regenerando título",
   "9d8419ae066f8832": "Reordenar",

@@ -11727,6 +11727,8 @@
   "09c38219cc596953": "Klappt die erledigten Threads aus.",
   "e7de49df44a55333": "Verwerfen",
   "4eee0e126aaba815": "Aufgeweckt-Hinweis schließen",
+  "3b5b5a99c61ce092": "Aufgeweckt",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": [["title"], " verwerfen"],
   "70989c70aca57392": "Nicht gesendet",
   "6ca37631ec036fbf": "Öffnet den Entwurf im Eingabefeld für neue Aufgaben. Nach links wischen zum Verwerfen.",
@@ -11847,7 +11849,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Aufgeweckt",
   "c28d4acb59f3bc45": "Nachrichten zum Senden eingereiht",
   "c222cb94d9e147e5": "Titel wird neu generiert",
   "9d8419ae066f8832": "Neu anordnen",

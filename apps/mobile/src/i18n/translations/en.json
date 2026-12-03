@@ -11489,6 +11489,8 @@
   "09c38219cc596953": "Expands the settled threads.",
   "e7de49df44a55333": "Discard",
   "4eee0e126aaba815": "Dismiss Woke notification",
+  "3b5b5a99c61ce092": "Woke",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": ["Discard ", ["title"]],
   "70989c70aca57392": "Unsent",
   "6ca37631ec036fbf": "Opens the draft in the new task composer. Swipe left to discard.",
@@ -11609,7 +11611,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Woke",
   "c28d4acb59f3bc45": "messages queued to send",
   "c222cb94d9e147e5": "regenerating title",
   "9d8419ae066f8832": "Reorder",

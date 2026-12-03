@@ -11734,6 +11734,8 @@
   "09c38219cc596953": "Développe les fils clos.",
   "e7de49df44a55333": "Abandonner",
   "4eee0e126aaba815": "Ignorer la notification Réveillé",
+  "3b5b5a99c61ce092": "Réveillé",
+  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "2901319785f41e37": ["Supprimer ", ["title"]],
   "70989c70aca57392": "Non envoyées",
   "6ca37631ec036fbf": "Ouvre le brouillon dans la zone de saisie de nouvelle tâche. Balayez vers la gauche pour le supprimer.",
@@ -11854,7 +11856,6 @@
       }
     ]
   ],
-  "3b5b5a99c61ce092": "Réveillé",
   "c28d4acb59f3bc45": "messages en file d’attente d’envoi",
   "c222cb94d9e147e5": "régénération du titre",
   "9d8419ae066f8832": "Réordonner",

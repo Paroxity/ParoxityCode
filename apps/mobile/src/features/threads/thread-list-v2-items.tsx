@@ -193,24 +193,25 @@ const TABULAR_DURATION_STYLE = {
   fontVariant: ["tabular-nums"],
 } as const;
 
-// Desktop rows pair a 16px icon with 14px titles; mobile keeps that ratio.
-const ROW_ICON_SCALE = 16 / 14;
-
 function ThreadListV2Duration(props: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: string | null;
+  readonly leadingSpace: boolean;
 }) {
   const messages = useMessages();
   const startedAtMs = Date.parse(props.startedAt ?? "");
   const nowMs = useVisibleSecondClock(Number.isFinite(startedAtMs));
   if (!Number.isFinite(startedAtMs)) return null;
   return (
-    <RNText style={TABULAR_DURATION_STYLE}>
-      {formatWorkingDurationLabel(
-        toServerClock(props.environmentId, nowMs) - startedAtMs,
-        messages,
-      )}
-    </RNText>
+    <>
+      {props.leadingSpace ? " " : null}
+      <RNText style={TABULAR_DURATION_STYLE}>
+        {formatWorkingDurationLabel(
+          toServerClock(props.environmentId, nowMs) - startedAtMs,
+          messages,
+        )}
+      </RNText>
+    </>
   );
 }
 
@@ -243,8 +244,6 @@ export function ThreadRowStatus(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { fontScale } = useWindowDimensions();
-  const iconSize = useScaledTextRole("body").fontSize * ROW_ICON_SCALE * fontScale;
   const { selected, value } = props;
   if (value.kind === "woke") {
     return (
@@ -258,45 +257,51 @@ export function ThreadRowStatus(props: {
       >
         <SymbolView
           name="bell.badge"
-          size={iconSize}
+          size={13}
           tintColorClassName={
             selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
           }
           type="monochrome"
           weight="semibold"
         />
+        <Text
+          className={cn(
+            "text-xs font-t3-bold",
+            selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+          )}
+        >
+          {gt({ context: "thread came back from snooze" })`Woke`}
+        </Text>
       </Pressable>
     );
   }
   const { label } = value;
   return (
-    <View
-      accessible
-      accessibilityLabel={label.label === null ? undefined : m(label.label)}
-      className="flex-row items-center gap-1"
-    >
+    <View className="flex-row items-center gap-1">
       <SymbolView
         name={label.icon}
-        size={iconSize}
+        size={13}
         tintColorClassName={
           selected ? selectedThreadRowColors.iconTintClassName : label.iconTintClassName
         }
         type="monochrome"
         weight="semibold"
       />
-      {value.timerStartedAt === null ? null : (
-        <Text
-          className={cn(
-            "text-xs font-t3-bold",
-            selected ? selectedThreadRowColors.foregroundClassName : label.className,
-          )}
-        >
+      <Text
+        className={cn(
+          "text-xs font-t3-bold",
+          selected ? selectedThreadRowColors.foregroundClassName : label.className,
+        )}
+      >
+        {label.label === null ? null : m(label.label)}
+        {value.timerStartedAt === null ? null : (
           <ThreadListV2Duration
             environmentId={props.environmentId}
             startedAt={value.timerStartedAt}
+            leadingSpace={label.label !== null}
           />
-        </Text>
-      )}
+        )}
+      </Text>
     </View>
   );
 }
@@ -356,7 +361,6 @@ function ThreadListV2Section(props: {
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
-  readonly count?: number;
   readonly disclosure?: {
     readonly expanded: boolean;
     readonly disabled?: boolean;
@@ -385,29 +389,12 @@ function ThreadListV2Section(props: {
       >
         {props.label}
       </Text>
-      {/* A trailing count drops the rule so it doesn't read as a leader, as on desktop. */}
       <View
         className={cn(
           "h-px flex-1",
-          props.count !== undefined
-            ? "opacity-0"
-            : snoozed
-              ? "bg-primary/20"
-              : sidebarPane
-                ? "bg-drawer-border"
-                : "bg-border",
+          snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
-      {props.count !== undefined ? (
-        <Text
-          className={cn(
-            "text-xs tabular-nums",
-            sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary",
-          )}
-        >
-          {props.count}
-        </Text>
-      ) : null}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -420,7 +407,7 @@ function ThreadListV2Section(props: {
                 : "accent-foreground-muted"
           }
           type="monochrome"
-          style={{ transform: [{ rotate: props.disclosure.expanded ? "0deg" : "-90deg" }] }}
+          style={{ transform: [{ rotate: props.disclosure.expanded ? "180deg" : "0deg" }] }}
         />
       ) : null}
     </>
@@ -509,13 +496,13 @@ const SHELF_COPY = {
 function ThreadListV2ShelfHeader(
   props: ThreadListV2ShelfHeaderProps & { readonly kind: keyof typeof SHELF_COPY },
 ) {
+  const gt = useGT();
   const m = useMessages();
   const copy = SHELF_COPY[props.kind];
   const label = m(copy.label);
   return (
     <ThreadListV2Section
-      label={label}
-      count={props.count}
+      label={props.expanded ? label : gt`${{ label }} (${{ count: props.count }})`}
       pane={props.pane}
       tone={props.kind === "snoozed" ? "snoozed" : "default"}
       disclosure={{
@@ -633,7 +620,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
-  const projectIconSize = titleTypography.fontSize * ROW_ICON_SCALE * fontScale;
+  const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
   const machineIconSize = metadataTypography.fontSize * fontScale;
   // Android's nonlinear system text scaling can differ from the fontScale estimate.
   const [androidTitleLineHeight, setTitleLineHeight] = useState(
@@ -698,6 +685,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
     [onDeletePendingTask, pendingTask],
   );
 
+  const titleTextInset = props.project ? projectIconSize + 8 : 0;
   const rowContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -720,7 +708,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
           )}
-          numberOfLines={1}
+          numberOfLines={2}
           onTextLayout={
             Platform.OS === "android"
               ? ({ nativeEvent }) => {
@@ -761,7 +749,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
         ) : null}
       </View>
       {!isDraft ? (
-        <View className="mt-0.5">
+        <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <Text
             className={cn(
               "text-xs",
@@ -775,7 +763,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
         </View>
       ) : null}
       {branch || props.environmentLabel ? (
-        <View className="mt-0.5 flex-row items-center gap-1">
+        <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
           {props.environmentLabel && props.environmentMachine ? (
             <EnvironmentMachineSymbol
               kind={props.environmentMachine}
@@ -1886,7 +1874,7 @@ export function useThreadRowMetrics() {
   return {
     titleLineHeight,
     metadataLineHeight: metadataTypography.lineHeight * fontScale,
-    projectIconSize: titleTypography.fontSize * ROW_ICON_SCALE * fontScale,
+    projectIconSize: titleTypography.fontSize * 1.25 * fontScale,
     machineIconSize: metadataTypography.fontSize * fontScale,
     onTitleTextLayout:
       Platform.OS === "android"
