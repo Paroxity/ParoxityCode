@@ -1071,17 +1071,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
     },
   );
 
-  it.effect("refuses workspace removal when the project is not a repository", () =>
-    Effect.gen(function* () {
+  it.effect("hands workspace removal to Git when no repository is detected", () => {
+    const gitRemoveWorktree = vi.fn(() => Effect.void);
+    return Effect.gen(function* () {
       const workflow = yield* GitWorkflowService.GitWorkflowService;
-      const failure = yield* workflow
-        .removeWorktree({ cwd: "/missing", path: "/worktree" })
-        .pipe(Effect.flip);
-      assert.equal(failure.command, "vcs-route");
-      assert.instanceOf(failure.cause, VcsUnsupportedOperationError);
-      assert.match(failure.cause.detail, /No supported VCS repository/);
-    }).pipe(Effect.provide(makeLayer({ detect: () => Effect.succeed(null) }))),
-  );
+      yield* workflow.removeWorktree({ cwd: "/repo.git", path: "/worktree" });
+      assert.equal(gitRemoveWorktree.mock.calls.length, 1);
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          detect: () => Effect.succeed(null),
+          git: { removeWorktree: gitRemoveWorktree },
+        }),
+      ),
+    );
+  });
 
   it.effect("removes a pre-flip Git worktree inside a Jujutsu project through the Git lane", () => {
     const gitRemoveWorktree = vi.fn(() => Effect.void);
