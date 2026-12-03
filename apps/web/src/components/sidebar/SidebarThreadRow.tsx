@@ -683,8 +683,6 @@ type SidebarThreadRowProps = {
   jumpLabel: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  // Null unless the sidebar spans more than one environment; previews leave it out to always show.
-  machineLabel?: string | null;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
@@ -1407,8 +1405,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     )
   ) : null;
 
-  const machineLabel =
-    props.machineLabel === undefined ? props.environmentLabel : props.machineLabel;
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
@@ -1515,9 +1511,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
-            <span role="status" className="sr-only">
-              {topStatus.label}
-            </span>
+            <span role="status">{topStatus.label}</span>
           </button>
         }
         label={
@@ -1529,6 +1523,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
         <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        {/* Not a live region: a collapsed sidebar is inert, so
+            BackgroundThreadAnnouncer and the open thread's
+            timeline speak status changes instead. */}
+        {topStatus.label}
         {status === "preparing" || status === "working" ? (
           <span aria-hidden>
             <WorkingDuration
@@ -1563,7 +1561,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (machineLabel === null) return null;
+        if (props.environmentLabel === null) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
@@ -1574,7 +1572,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             {environmentIcon}
-            <span className="min-w-0 truncate">{machineLabel}</span>
+            <span className="min-w-0 truncate">{props.environmentLabel}</span>
           </span>
         );
       case "branch":
@@ -1862,7 +1860,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         topStatus.className,
                       )}
                     >
-                      <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
+                      <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                      {topStatus.label}
                     </span>
                   ) : (
                     <span className="text-xs">
