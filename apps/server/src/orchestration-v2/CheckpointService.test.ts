@@ -231,6 +231,7 @@ it.effect.each([
           IdAllocator.layer,
           layerNoTrackedFolders,
           Layer.mock(CheckpointStore.CheckpointStore)({
+            supportsCheckpoints: () => Effect.succeed(true),
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: () => Effect.succeed(false),
             copyCheckpointRef: () =>
@@ -635,6 +636,7 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
           IdAllocator.layer,
           layerNoTrackedFolders,
           Layer.mock(CheckpointStore.CheckpointStore)({
+            supportsCheckpoints: () => Effect.succeed(true),
             isGitRepository: () => Effect.succeed(true),
             resolveCleanHead: () => Effect.succeed(null),
             hasCheckpointRef: () => Effect.succeed(true),

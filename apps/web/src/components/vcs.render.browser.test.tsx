@@ -282,7 +282,10 @@ it.each(["Temporary refs failure", "This Jujutsu repository cannot be read."])(
       environmentId,
       input: { cwd: "/repo", query: "main", limit: 10 },
     });
-    expect([...h.startedKeys]).toEqual([]);
+    // The open menu follows status so a fetch reloads its refs.
+    expect([...h.startedKeys]).toEqual([
+      JSON.stringify({ environmentId, input: { cwd: "/repo" } }),
+    ]);
   },
 );
 
