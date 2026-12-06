@@ -60,6 +60,19 @@ const withWorkflow = <A, E>(
       const config = yield* ServerConfig.pipe(
         Effect.provide(serverConfigLayerTest(repo.root, repo.path.join(repo.base, "config"))),
       );
+      const provider = SourceControlProvider.SourceControlProvider.pipe(
+        Effect.provide(
+          Layer.mock(SourceControlProvider.SourceControlProvider)({
+            kind: SourceControlProviderKind.make("github"),
+            headBranchProbe: ({ headSelectors, state }) => ({
+              headSelectors,
+              limit: state === "open" ? 1 : 20,
+            }),
+            repositoryNameFromRemoteUrl: () => null,
+            ...options.provider,
+          }),
+        ),
+      );
       const workflow = yield* JjWorkflow.make.pipe(
         Effect.provideService(JjVcsDriver.JjVcsDriver, repo.driver),
         Effect.provideService(VcsProcess.VcsProcess, repo.process),
@@ -74,19 +87,9 @@ const withWorkflow = <A, E>(
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
               resolveLink: () => undefined,
-              resolve: () =>
-                SourceControlProvider.SourceControlProvider.pipe(
-                  Effect.provide(
-                    Layer.mock(SourceControlProvider.SourceControlProvider)({
-                      kind: SourceControlProviderKind.make("github"),
-                      headBranchProbe: ({ headSelectors, state }) => ({
-                        headSelectors,
-                        limit: state === "open" ? 1 : 20,
-                      }),
-                      ...options.provider,
-                    }),
-                  ),
-                ),
+              resolve: () => provider,
+              // A known forge's remote is read by that forge, so lookups reach `get` too.
+              get: () => provider,
             }),
             Layer.mock(TextGeneration.TextGeneration)({}),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({}),

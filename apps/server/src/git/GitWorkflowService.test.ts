@@ -210,7 +210,7 @@ describeJj("GitWorkflowService real jj currentRefName", () => {
               _tag: "GitManagerError",
               operation: "GitWorkflowService.validateWorkspace",
               cwd: failureCwd,
-              detail: "Failed to detect a VCS repository for this Git workflow.",
+              detail: detectionFailure.detail,
               cause: detectionFailure,
             });
           }).pipe(
@@ -654,16 +654,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
     ),
   );
 
-  it.effect("keeps the upstream ref-list detection failure message", () =>
+  it.effect("explains a ref-list detection failure with its detail", () =>
     Effect.gen(function* () {
       const workflow = yield* GitWorkflowService.GitWorkflowService;
       const error = yield* workflow.listRefs({ cwd: "/repo" }).pipe(Effect.flip);
       expect(error).toMatchObject({
         _tag: "GitCommandError",
-        detail: "Failed to detect a VCS repository for this Git command.",
+        detail: detectionFailure.detail,
         cause: detectionFailure,
       });
-      expect(error.message).not.toContain(detectionFailure.detail);
     }).pipe(Effect.provide(makeLayer({ detect: () => Effect.fail(detectionFailure) }))),
   );
 
@@ -890,10 +889,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
         _tag: "GitManagerError",
         operation: "GitWorkflowService.status",
         cwd: "/repo",
-        detail: "Failed to detect a VCS repository for this Git workflow.",
+        detail: cause.detail,
         cause,
       });
-      expect(error.message).not.toContain(cause.detail);
     }).pipe(
       Effect.provide(
         makeLayer({
@@ -941,7 +939,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
   });
 
   it.effect(
-    "separates an undetectable directory from a missing one, without leaking the cause",
+    "separates an undetectable directory from a missing one, keeping the cause",
     () => {
       const cause = new VcsRepositoryDetectionError({
         operation: "VcsDriverRegistry.detect",
@@ -962,8 +960,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
           cwd: "/repo",
           cause,
         });
-        expect(error.detail).toBe("Failed to resolve the VCS driver for this Git command.");
-        expect(error.message).not.toContain(cause.detail);
+        expect(error.detail).toBe(cause.detail);
       }).pipe(
         Effect.provide(
           makeLayer({
