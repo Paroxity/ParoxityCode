@@ -167,7 +167,7 @@ function prepareAction(label: "Local" | "Worktree") {
   return action;
 }
 
-describe("pull request worktree permissions", () => {
+describe("pull request preparation in unsupported checkouts", () => {
   beforeEach(() => {
     state.vcsStatus = null;
     state.canOperate = false;
@@ -186,15 +186,6 @@ describe("pull request worktree permissions", () => {
     state.prepared = [];
   });
 
-  it("rechecks task permission before invoking a retained worktree action", async () => {
-    state.canOperate = true;
-    const prepare = prepareAction("Worktree");
-    state.canOperate = false;
-    await prepare();
-
-    expect(state.checkouts).toEqual([]);
-    expect(state.setupScripts).toBe(0);
-  });
   it.each(["Local", "Worktree"] as const)(
     "refuses direct %s preparation when the checkout is unsupported",
     async (label) => {

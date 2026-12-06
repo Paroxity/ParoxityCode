@@ -17,7 +17,7 @@
 
 > Paroxity Code is an **unofficial fork** based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 
-Paroxity Code runs the coding agents on your machine—Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent—and gives them one fast desktop, web, and remote interface.
+Paroxity Code runs the coding agents on your machine—Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent—and gives them one fast desktop, web, and remote interface.
 
 ## What this fork adds
 

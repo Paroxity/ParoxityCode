@@ -76,6 +76,7 @@ import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import {
+  branchChangeRequestProvider,
   findOpenPr,
   formatCommitMessage,
   headBranchProbe,
@@ -450,6 +451,20 @@ export const make = Effect.gen(function* () {
   );
 
   const sourceControlProvider = (cwd: string) => sourceControlProviders.resolve({ cwd });
+  // A pull request URL on a forge's own public host (a TanStack Source PR in a checkout whose
+  // origin is GitHub) is read by that forge, not the one the checkout's remotes name.
+  const changeRequestProvider = Effect.fn("GitManager.changeRequestProvider")(function* (
+    cwd: string,
+    reference: string,
+  ) {
+    const parsed = sourceControlDefinitions.parseChangeRequestUrl(reference);
+    const provider = yield* sourceControlProvider(cwd);
+    return parsed !== null &&
+      parsed.definition.kind !== provider.kind &&
+      parsed.definition.publicHost === parsed.link.host
+      ? yield* sourceControlProviders.get(parsed.definition.kind)
+      : provider;
+  });
   // Git fetches from a remote's first URL; `config --get` returns the last of several.
   const readRemoteUrl = (cwd: string, remoteName: string) =>
     gitCore
@@ -699,7 +714,10 @@ export const make = Effect.gen(function* () {
       pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
       repositoryNameWithOwner: string,
     ) {
-      const cloneUrls = yield* (yield* sourceControlProvider(cwd)).getRepositoryCloneUrls({
+      const cloneUrls = yield* (yield* changeRequestProvider(
+        cwd,
+        pullRequest.url,
+      )).getRepositoryCloneUrls({
         cwd,
         repository: repositoryNameWithOwner,
         ...pullRequestHostOptions(pullRequest.url),
@@ -781,28 +799,49 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // The kind comes from the provider, not the remote alone: an unrecognised remote can resolve
-  // to a known host.
+  // The kind comes from the provider, not the remote alone. A pull request on another forge
+  // (a TanStack Source PR in a GitHub checkout) is fetched from a remote of its own
+  // repository: the same number on the checkout's primary remote is an unrelated PR.
   const changeRequestHeadRef = Effect.fn("GitManager.changeRequestHeadRef")(function* (
     cwd: string,
-    number: number,
+    pullRequest: { readonly number: number; readonly url: string },
   ) {
     const provider = yield* sourceControlProvider(cwd);
-    const ref = sourceControlDefinitions.get(provider.kind).changeRequestHeadRef?.(number);
-    if (ref === undefined) {
+    const owner = yield* changeRequestProvider(cwd, pullRequest.url);
+    const ref = sourceControlDefinitions.get(owner.kind).changeRequestHeadRef?.(pullRequest.number);
+    const repository = sourceControlDefinitions.parseChangeRequestUrl(pullRequest.url)?.link
+      .repository;
+    if (ref !== undefined && owner.kind !== provider.kind && repository !== undefined) {
+      const cloneUrls = yield* owner.getRepositoryCloneUrls({
+        cwd,
+        repository,
+        ...pullRequestHostOptions(pullRequest.url),
+      });
+      const remoteName = yield* gitCore.ensureRemote({
+        cwd,
+        preferredName: repository.split("/")[0] || "pull-request",
+        url: cloneUrls.url,
+      });
+      return { ref, remoteName };
+    }
+    if (ref === undefined || owner.kind !== provider.kind) {
       return yield* new GitManagerError({
         operation: "changeRequestHeadRef",
         cwd,
         detail: "This host publishes no ref for a change request's head.",
       });
     }
-    return ref;
+    return { ref };
   });
 
   const fetchChangeRequestHeadIntoBranch = Effect.fn("GitManager.fetchChangeRequestHeadIntoBranch")(
-    function* (cwd: string, number: number, branch: string) {
-      const ref = yield* changeRequestHeadRef(cwd, number);
-      yield* gitCore.fetchRefIntoBranch({ cwd, ref, branch });
+    function* (
+      cwd: string,
+      pullRequest: { readonly number: number; readonly url: string },
+      branch: string,
+    ) {
+      const head = yield* changeRequestHeadRef(cwd, pullRequest);
+      yield* gitCore.fetchRefIntoBranch({ cwd, ...head, branch });
     },
   );
 
@@ -815,7 +854,7 @@ export const make = Effect.gen(function* () {
       const repositoryNameWithOwner = resolveHeadRepositoryNameWithOwner(pullRequest) ?? "";
 
       if (repositoryNameWithOwner.length === 0) {
-        yield* fetchChangeRequestHeadIntoBranch(cwd, pullRequest.number, localBranch).pipe(
+        yield* fetchChangeRequestHeadIntoBranch(cwd, pullRequest, localBranch).pipe(
           // Fall back to a branch fetch only for an open PR in the primary remote's repository.
           // A host can resolve a PR number from another repository, so verify the repository first.
           // Closed PR branches may have moved past the head recorded at closure.
@@ -876,7 +915,7 @@ export const make = Effect.gen(function* () {
   ) =>
     materializePullRequestHeadBranchBase(cwd, pullRequest, localBranch).pipe(
       Effect.catch((primaryCause) =>
-        fetchChangeRequestHeadIntoBranch(cwd, pullRequest.number, localBranch).pipe(
+        fetchChangeRequestHeadIntoBranch(cwd, pullRequest, localBranch).pipe(
           Effect.mapError(
             (fallbackCause) =>
               new GitPullRequestMaterializationError({
@@ -909,8 +948,8 @@ export const make = Effect.gen(function* () {
     localBranch: string,
   ) {
     const recordedHead = gitCore.resolveCommit({ cwd, revision: headSha }).pipe(Effect.option);
-    const fetchHeadRef = changeRequestHeadRef(cwd, pullRequest.number).pipe(
-      Effect.flatMap((ref) => gitCore.fetchRefCommit({ cwd, ref })),
+    const fetchHeadRef = changeRequestHeadRef(cwd, pullRequest).pipe(
+      Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd, ...head })),
     );
     const fetchSourceBranch = Effect.gen(function* () {
       const repositoryNameWithOwner = resolveHeadRepositoryNameWithOwner(pullRequest);
@@ -1638,7 +1677,7 @@ export const make = Effect.gen(function* () {
         branchHeadLookups,
       ),
     );
-    if (details.upstreamRef === null) {
+    if (details.upstreamRef === null || headContext.remoteName === null) {
       const remoteName = yield* findPublishedBranchRemote(cwd, details.branch).pipe(
         Effect.orElseSucceed(() => null),
       );
@@ -1650,7 +1689,8 @@ export const make = Effect.gen(function* () {
               gitCore.execute,
               cwd,
               {
-                ...details,
+                branch: details.branch,
+                upstreamRef: null,
                 remoteName,
               },
               branchHeadLookups,
@@ -1770,7 +1810,9 @@ export const make = Effect.gen(function* () {
   ) {
     const parsedByNumber = new Map<number, PullRequestInfo>();
 
-    const provider = yield* sourceControlProvider(cwd);
+    const provider = yield* withChangeRequestServices(
+      branchChangeRequestProvider(cwd, headContext.remoteName, readRemoteUrlNullable),
+    );
     const probe = headBranchProbe(
       provider,
       headContext.headSelectors,
@@ -1808,6 +1850,7 @@ export const make = Effect.gen(function* () {
         findOpenPr(
           cwd,
           headContext,
+          readRemoteUrlNullable,
           headContext.headRepositoryOwnerLogin
             ? `${headContext.headRepositoryOwnerLogin}:${headContext.headBranch}`
             : undefined,
@@ -1874,7 +1917,7 @@ export const make = Effect.gen(function* () {
           },
           branchHeadLookups,
         ).pipe(
-          Effect.flatMap((headContext) => withChangeRequestServices(findOpenPr(cwd, headContext))),
+          Effect.flatMap((headContext) => withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable))),
           Effect.orElseSucceed(() => null),
         ),
       );
@@ -2121,7 +2164,7 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (baseBranch !== target.branchName) return;
-    if (yield* withChangeRequestServices(findOpenPr(cwd, headContext))) return;
+    if (yield* withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable))) return;
     return yield* new GitManagerError({
       operation: "runStackedAction",
       cwd,
@@ -2704,9 +2747,11 @@ export const make = Effect.gen(function* () {
           detail: `Saved upstream for ${branch} is incomplete.`,
         });
       }
-      remoteName = savedRemoteName;
-      const upstreamBranch = savedRemoteRef.replace(/^refs\/heads\//, "");
-      upstreamRef = `${remoteName}/${upstreamBranch}`;
+      remoteName = publishedRemoteName(savedRemoteName);
+      if (remoteName !== null) {
+        const upstreamBranch = savedRemoteRef.replace(/^refs\/heads\//, "");
+        upstreamRef = `${remoteName}/${upstreamBranch}`;
+      }
     } else if (!localBranchExists) {
       const trackingRemotes = yield* remember(
         `trackingRemotes\u0000${branch}`,
@@ -2976,11 +3021,9 @@ export const make = Effect.gen(function* () {
   const resolvePullRequest: GitManager["Service"]["resolvePullRequest"] = Effect.fn(
     "resolvePullRequest",
   )(function* (input) {
-    const pullRequest = yield* (yield* sourceControlProvider(input.cwd))
-      .getChangeRequest({
-        cwd: input.cwd,
-        reference: normalizePullRequestReference(input.reference),
-      })
+    const reference = normalizePullRequestReference(input.reference);
+    const pullRequest = yield* (yield* changeRequestProvider(input.cwd, reference))
+      .getChangeRequest({ cwd: input.cwd, reference })
       .pipe(Effect.map((resolved) => toResolvedPullRequest(resolved)));
 
     return { pullRequest };
@@ -3041,7 +3084,8 @@ export const make = Effect.gen(function* () {
     };
     return yield* Effect.gen(function* () {
       const normalizedReference = normalizePullRequestReference(input.reference);
-      const pullRequestSummary = yield* (yield* sourceControlProvider(input.cwd)).getChangeRequest({
+      const provider = yield* changeRequestProvider(input.cwd, normalizedReference);
+      const pullRequestSummary = yield* provider.getChangeRequest({
         cwd: input.cwd,
         reference: normalizedReference,
       });
@@ -3049,7 +3093,7 @@ export const make = Effect.gen(function* () {
 
       if (input.mode === "local") {
         yield* ensureNoTrackedChanges(input.cwd, pullRequest.number);
-        yield* (yield* sourceControlProvider(input.cwd)).checkoutChangeRequest({
+        yield* provider.checkoutChangeRequest({
           cwd: input.cwd,
           reference: normalizedReference,
         });
@@ -3128,8 +3172,8 @@ export const make = Effect.gen(function* () {
         // head. The branch's upstream does not: configuring it is best-effort, so a branch cut
         // from `origin/main` whose head branch has since been deleted still resolves — and
         // following it would move the checkout onto main and call that the pull request.
-        const refreshed = yield* changeRequestHeadRef(worktreePath, pullRequest.number).pipe(
-          Effect.flatMap((ref) => gitCore.fetchRefCommit({ cwd: worktreePath, ref })),
+        const refreshed = yield* changeRequestHeadRef(worktreePath, pullRequest).pipe(
+          Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd: worktreePath, ...head })),
           // A host that publishes no head ref leaves a settled request on its recorded head,
           // since the source branch can move on after a merge, and an open one on the
           // remote-tracking branch, taken only where it is the head branch's own rather than
@@ -3256,8 +3300,8 @@ export const make = Effect.gen(function* () {
           pullRequestWithRemoteInfo,
           localPullRequestBranch,
         );
-        const target = yield* changeRequestHeadRef(cwd, pullRequest.number).pipe(
-          Effect.flatMap((ref) => gitCore.fetchRefCommit({ cwd, ref })),
+        const target = yield* changeRequestHeadRef(cwd, pullRequest).pipe(
+          Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd, ...head })),
           Effect.filterOrFail(
             (resolved) =>
               pullRequestSummary.headSha === undefined ||

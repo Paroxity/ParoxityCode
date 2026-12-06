@@ -16,6 +16,7 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
   type GitManagerServiceError,
+  type VcsError,
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
   type GitPullRequestRefInput,
@@ -28,7 +29,6 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
-  type VcsError,
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
@@ -229,6 +229,9 @@ function nonRepositoryListRefs(): VcsListRefsResult {
   };
 }
 
+const detectionDetail = (cause: VcsError, fallback: string) =>
+  cause._tag === "VcsRepositoryDetectionError" ? cause.detail : fallback;
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
@@ -316,7 +319,10 @@ export const make = Effect.gen(function* () {
         toError(
           operation,
           cwd,
-          detecting ? `Failed to detect a VCS repository for this Git ${subject}.` : unresolved,
+          detectionDetail(
+            cause,
+            detecting ? `Failed to detect a VCS repository for this Git ${subject}.` : unresolved,
+          ),
           cause,
         ),
       );

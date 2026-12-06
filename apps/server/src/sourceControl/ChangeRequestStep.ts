@@ -7,7 +7,6 @@ import {
   type GitStackedAction,
   type GitManagerServiceError,
   type ModelSelection,
-  type OrchestrationV2TurnItem,
   type ProjectId,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
@@ -20,6 +19,7 @@ import {
 import {
   historicalMessage,
   renderHistory,
+  limitCommandOutput,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as Arr from "effect/Array";
@@ -57,7 +57,6 @@ const SHORT_SHA_LENGTH = 7;
 const TOAST_DESCRIPTION_MAX = 72;
 const PR_THREAD_CONTEXT_BYTES = 16_000;
 const NO_THREAD_CONTEXT = { history: undefined, producedBy: undefined };
-const PR_THREAD_COMMAND_OUTPUT_CHARS = 2_000;
 
 export interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection;
@@ -722,15 +721,19 @@ const resolveRemoteRepositoryContext = Effect.fn("resolveRemoteRepositoryContext
 
   const remoteUrl = yield* lookups.readRemoteUrl(cwd, remoteName);
   let repositoryNameWithOwner = parseRepositoryNameWithOwnerFromRemoteUrl(remoteUrl);
-  // A URL path the generic parser can't settle (a mount, or percent escapes) is the host's to read.
+  const knownKind =
+    remoteUrl === null ? undefined : sourceControlDefinitions.recognizeRemote(remoteUrl)?.kind;
+  // A URL path the generic parser can't settle (a mount, percent escapes, or a known host's own
+  // spelling such as TanStack Source's `@owner`) is the host's to read.
   if (
     remoteUrl !== null &&
     /^https?:\/\//iu.test(remoteUrl) &&
     ((repositoryNameWithOwner?.split("/").length ?? 0) > 2 ||
-      repositoryNameWithOwner?.includes("%"))
+      repositoryNameWithOwner?.includes("%") ||
+      (knownKind !== undefined && knownKind !== "unknown"))
   ) {
     const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-    const kind = sourceControlDefinitions.recognizeRemote(remoteUrl)?.kind;
+    const kind = knownKind;
     const provider =
       kind === undefined
         ? undefined
@@ -878,6 +881,32 @@ export const resolveBranchHeadContext = Effect.fn("resolveBranchHeadContext")(fu
   } satisfies BranchHeadContext;
 });
 
+// A branch whose upstream is on another forge than the checkout's remotes name (a TanStack
+// Source companion in a GitHub checkout) has its pull request on that forge.
+export const branchChangeRequestProvider = Effect.fn("branchChangeRequestProvider")(function* (
+  cwd: string,
+  remoteName: string | null,
+  readRemoteUrl: BranchHeadLookups["readRemoteUrl"],
+) {
+  const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const provider = yield* providers.resolve({ cwd });
+  if (remoteName === null) return provider;
+  const remoteUrl = yield* readRemoteUrl(cwd, remoteName);
+  const remoteProvider =
+    remoteUrl === null ? null : sourceControlDefinitions.recognizeRemote(remoteUrl);
+  if (
+    remoteUrl === null ||
+    remoteProvider === null ||
+    remoteProvider.kind === "unknown" ||
+    remoteProvider.kind === provider.kind
+  )
+    return provider;
+  return (yield* providers.resolveHandle({
+    cwd,
+    context: { provider: remoteProvider, remoteName, remoteUrl },
+  })).provider;
+});
+
 export const findOpenPr = Effect.fn("findOpenPr")(function* (
   cwd: string,
   headContext: Pick<
@@ -887,11 +916,12 @@ export const findOpenPr = Effect.fn("findOpenPr")(function* (
     | "headRepositoryNameWithOwner"
     | "headRepositoryOwnerLogin"
     | "isCrossRepository"
+    | "remoteName"
   >,
+  readRemoteUrl: BranchHeadLookups["readRemoteUrl"],
   ownerHeadSelector?: string,
 ) {
-  const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-  const provider = yield* providers.resolve({ cwd });
+  const provider = yield* branchChangeRequestProvider(cwd, headContext.remoteName, readRemoteUrl);
   const probe = headBranchProbe(provider, headContext.headSelectors, "open", ownerHeadSelector);
   for (const headSelector of probe.headSelectors) {
     const pullRequests = yield* provider.listChangeRequests({
@@ -1114,14 +1144,6 @@ export const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranc
   },
 );
 
-// Preserve command evidence when selectHistory drops oversized items; test verdicts are at the tail.
-function limitCommandOutput(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
-  if (item.type !== "command_execution" || item.output === undefined) return item;
-  if (item.output.length <= PR_THREAD_COMMAND_OUTPUT_CHARS) return item;
-  const tail = item.output.slice(-PR_THREAD_COMMAND_OUTPUT_CHARS).replace(/^[\uDC00-\uDFFF]/u, "");
-  return { ...item, output: `[truncated]\n${tail}` };
-}
-
 const readThreadContext = Effect.fnUntraced(
   function* (threadId: ThreadId | undefined) {
     if (threadId === undefined) return NO_THREAD_CONTEXT;
@@ -1268,7 +1290,9 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
       : { branch, upstreamRef: reads.upstreamRef },
   );
 
-  const existing = yield* findOpenPr(reads.providerCwd, headContext);
+  const existing = yield* findOpenPr(reads.providerCwd, headContext, (remoteCwd, remoteName) =>
+    readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+  );
   if (existing) {
     return {
       status: "opened_existing" as const,
@@ -1349,7 +1373,9 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
 
   // The PR already exists at this point, so a failed lookup only loses its metadata.
-  const created = yield* findOpenPr(reads.providerCwd, headContext).pipe(
+  const created = yield* findOpenPr(reads.providerCwd, headContext, (remoteCwd, remoteName) =>
+    readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+  ).pipe(
     Effect.catch((error) =>
       Effect.logWarning("GitManager.runPrStep lookup after create failed", {
         provider: provider.kind,

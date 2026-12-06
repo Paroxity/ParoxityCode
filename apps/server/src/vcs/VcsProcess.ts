@@ -88,6 +88,13 @@ const CHECKPOINT_CAPTURE_OPERATIONS: Record<string, true> = {
   [JJ_CHECKPOINT_CAPTURE_OPERATION]: true,
 };
 
+export const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.untrackedCache=false",
+] as const;
+
 // Caller operations are diagnostic strings; only known labels may become metric attributes.
 const gitMetricOperations = new Set([
   CHECKPOINT_CAPTURE_OPERATION,
