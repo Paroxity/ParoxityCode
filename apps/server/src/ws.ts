@@ -924,7 +924,9 @@ export const threadLaunchErrorForWire = (cause: ThreadLaunchService.ThreadLaunch
     projectId: cause.projectId,
     message: jjUnsupportedDetail(cause) ?? "Failed to launch thread",
     cause,
-    ...(isOrchestratorThreadAlreadyExistsError(cause.cause) ? { threadIdTaken: true as const } : {}),
+    ...(isOrchestratorThreadAlreadyExistsError(cause.cause)
+      ? { threadIdTaken: true as const }
+      : {}),
   });
 
 // Keep telemetry per socket; several client types can connect simultaneously.

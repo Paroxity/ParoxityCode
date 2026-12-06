@@ -33,8 +33,9 @@ const gitStatus: VcsStatusResult = {
 it("only renders when local status terminology changes", async () => {
   const registry = AtomRegistry.make();
   using _registry = { [Symbol.dispose]: () => registry.dispose() };
-  const statusAtom = Atom.make(AsyncResult.success(gitStatus));
-  state.status.mockReset().mockReturnValue(statusAtom);
+  // Derived like the real status query, so vcs.ts's equality wrapper re-reads it.
+  const source = Atom.make(AsyncResult.success(gitStatus));
+  state.status.mockReset().mockReturnValue(Atom.make((get) => get(source)));
   const environmentId = EnvironmentId.make("environment");
   const captured = { terminology: GIT_VCS_TERMINOLOGY };
   const Probe = vi.fn(function Probe() {
@@ -58,21 +59,19 @@ it("only renders when local status terminology changes", async () => {
   }
   await act(() =>
     registry.set(
-      statusAtom,
+      source,
       AsyncResult.success({ ...gitStatus, aheadCount: 3, hasWorkingTreeChanges: true }),
     ),
   );
   expect(Probe).toHaveBeenCalledTimes(initialRenders);
-  await act(() => registry.set(statusAtom, AsyncResult.waiting(AsyncResult.success(gitStatus))));
+  await act(() => registry.set(source, AsyncResult.waiting(AsyncResult.success(gitStatus))));
   expect(Probe).toHaveBeenCalledTimes(initialRenders);
-  await act(() =>
-    registry.set(statusAtom, AsyncResult.success({ ...gitStatus, vcs: { kind: "jj" } })),
-  );
+  await act(() => registry.set(source, AsyncResult.success({ ...gitStatus, vcs: { kind: "jj" } })));
   expect(Probe).toHaveBeenCalledTimes(initialRenders + 1);
   expect(captured.terminology).toBe(JJ_VCS_TERMINOLOGY);
   await act(() =>
     registry.set(
-      statusAtom,
+      source,
       AsyncResult.success({
         ...gitStatus,
         vcs: { kind: "jj", unsupportedReason: "Unsupported workspace" },
@@ -80,7 +79,7 @@ it("only renders when local status terminology changes", async () => {
     ),
   );
   expect(Probe).toHaveBeenCalledTimes(initialRenders + 1);
-  await act(() => registry.set(statusAtom, AsyncResult.success(gitStatus)));
+  await act(() => registry.set(source, AsyncResult.success(gitStatus)));
   expect(Probe).toHaveBeenCalledTimes(initialRenders + 2);
   expect(captured.terminology).toBe(GIT_VCS_TERMINOLOGY);
 });

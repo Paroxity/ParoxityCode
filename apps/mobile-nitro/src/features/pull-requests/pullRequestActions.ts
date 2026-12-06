@@ -63,6 +63,8 @@ export function pullRequestActionLabel(
       return resolve(msg("Delete branch"));
     case "approve-workflows":
       return resolve(msg("Approve workflows"));
+    case "resubmit":
+      return resolve(msg("Resubmit"));
   }
 }
 
@@ -78,6 +80,7 @@ export const PR_ACTION_ICONS = {
   revert: "arrow.uturn.backward",
   "delete-branch": "trash",
   "approve-workflows": "checkmark",
+  resubmit: "arrow.up.circle",
 } as const satisfies Record<PullRequestAction, string>;
 
 export const titleCase = capitalized;

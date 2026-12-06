@@ -938,38 +938,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
     );
   });
 
-  it.effect(
-    "separates an undetectable directory from a missing one, keeping the cause",
-    () => {
-      const cause = new VcsRepositoryDetectionError({
-        operation: "VcsDriverRegistry.detect",
+  it.effect("separates an undetectable directory from a missing one, keeping the cause", () => {
+    const cause = new VcsRepositoryDetectionError({
+      operation: "VcsDriverRegistry.detect",
+      cwd: "/repo",
+      detail: "upstream command detail must stay in the cause chain",
+    });
+
+    return Effect.gen(function* () {
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      const error = yield* workflow.createRef({ cwd: "/repo", refName: "feat" }).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "GitCommandError",
+        operation: "GitWorkflowService.createRef",
+        command: "vcs-route",
         cwd: "/repo",
-        detail: "upstream command detail must stay in the cause chain",
+        cause,
       });
-
-      return Effect.gen(function* () {
-        const workflow = yield* GitWorkflowService.GitWorkflowService;
-        const error = yield* workflow
-          .createRef({ cwd: "/repo", refName: "feat" })
-          .pipe(Effect.flip);
-
-        expect(error).toMatchObject({
-          _tag: "GitCommandError",
-          operation: "GitWorkflowService.createRef",
-          command: "vcs-route",
-          cwd: "/repo",
-          cause,
-        });
-        expect(error.detail).toBe(cause.detail);
-      }).pipe(
-        Effect.provide(
-          makeLayer({
-            detect: () => Effect.fail(cause),
-          }),
-        ),
-      );
-    },
-  );
+      expect(error.detail).toBe(cause.detail);
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          detect: () => Effect.fail(cause),
+        }),
+      ),
+    );
+  });
 
   it.effect("routes a Git cwd to the Git lane and a Jujutsu cwd to JjWorkflow", () => {
     const gitListRefs = vi.fn(() =>

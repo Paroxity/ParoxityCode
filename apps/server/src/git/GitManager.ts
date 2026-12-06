@@ -1917,7 +1917,9 @@ export const make = Effect.gen(function* () {
           },
           branchHeadLookups,
         ).pipe(
-          Effect.flatMap((headContext) => withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable))),
+          Effect.flatMap((headContext) =>
+            withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable)),
+          ),
           Effect.orElseSucceed(() => null),
         ),
       );
@@ -2164,7 +2166,8 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (baseBranch !== target.branchName) return;
-    if (yield* withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable))) return;
+    if (yield* withChangeRequestServices(findOpenPr(cwd, headContext, readRemoteUrlNullable)))
+      return;
     return yield* new GitManagerError({
       operation: "runStackedAction",
       cwd,

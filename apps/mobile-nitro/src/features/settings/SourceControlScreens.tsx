@@ -409,7 +409,11 @@ export function SourceControlProviderScreen() {
   const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
   const item = discovery.data?.sourceControlProviders.find((entry) => entry.kind === kind);
   const credentials = definition?.credentials;
-  const appSignIn = item?.appSignIn === true ? credentials?.appSignIn : undefined;
+  // This screen signs in with a device code; a sign-in that starts from an account is not offered.
+  const appSignIn =
+    item?.appSignIn === true && definition?.appSignIn?.account === undefined
+      ? definition?.appSignIn
+      : undefined;
   const disabled = !canWrite || !canUpdate;
   if (!environment || !definition) {
     return (
@@ -490,9 +494,14 @@ function AppSignInRow(props: {
   const [pending, setPending] = useState<SourceControlSignInPrompt | "starting" | null>(null);
 
   const showCode = (prompt: SourceControlSignInPrompt) => {
-    copyText(prompt.userCode);
+    const code = prompt.userCode;
+    if (code === undefined) {
+      openUrl(prompt.verificationUri);
+      return;
+    }
+    copyText(code);
     void showAlert(
-      prompt.userCode,
+      code,
       mNow(
         msg`Enter this code on ${{ host: "GitHub" }}, then approve ${{ app: appSignIn.appName }}. It is copied. The server finishes signing in even if you leave the app.`,
       ),
@@ -575,7 +584,7 @@ function AppSignInRow(props: {
           { title: m(msg("Cancel")), style: "cancel" },
         ],
       ).then((index) => {
-        if (index === 0) openUrl(appSignIn.installUrl);
+        if (index === 0 && appSignIn.installUrl !== undefined) openUrl(appSignIn.installUrl);
         else if (index === 1) signOut();
       });
     } else if (pending !== null && pending !== "starting") {
