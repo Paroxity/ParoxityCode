@@ -9267,6 +9267,8 @@
   "3a3b74e78a9cdfbb": "Anmeldeanfrage wird geprüft",
   "bf6cf9f06276433c": "Einen Moment, diese Umgebung prüft die Anfrage des Agenten.",
   "9b8d730a3582217a": "Diese Anmeldung kann nicht fortgesetzt werden",
+  "da56907f0665b327": "An die App gesendet",
+  "bb1d1c7c2af06d97": "Schließe die Anmeldung in der App ab, die sie gestartet hat. Du kannst diese Seite schließen.",
   "3f4fbbcf677e2848": [["app"], " verbinden"],
   "c0fc97d53012261d": "Code einfügen",
   "87bf5fac913854c3": "Wird genehmigt…",
@@ -9329,6 +9331,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· die App auf diesem Gerät, die diese Links öffnet"]
     }
   ],
   "d45fa27e38818ed1": [

@@ -5,7 +5,7 @@ import {
   isRuntimeModeAbove,
   parseMcpApprovalCode,
 } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import { parseOAuthRedirectUri } from "@t3tools/shared/oauthRedirectUri";
 
 /**
  * The picker's access, lowered to a managed ceiling: the user's choice, else Auto for a typed
@@ -48,18 +48,11 @@ export function resolveApprovalDecision(input: {
 }
 
 /**
- * The address to send the window to after a decision, or null. Only https, or http on this
- * computer, can carry a sign-in to an agent; anything else, such as `javascript:`, is refused.
+ * The address to send the window to after a decision, or null. Only https, http on this
+ * computer, or an app's own scheme can carry a sign-in to an agent; `javascript:` and other
+ * schemes that run code or open browser internals are refused.
  */
 export function agentRedirectUrl(url: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  return parsed.protocol === "https:" ||
-    (parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))
-    ? parsed.toString()
-    : null;
+  const parsed = parseOAuthRedirectUri(url);
+  return parsed.kind === "rejected" ? null : parsed.url.toString();
 }
