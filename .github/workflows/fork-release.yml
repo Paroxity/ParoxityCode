@@ -179,7 +179,7 @@ jobs:
       relay_url: ${{ needs.prepare.outputs.relay_url }}
       product_name: Paroxity Code
       label: macOS arm64
-      runner: macos-latest
+      runner: blacksmith-6vcpu-macos-26
       platform: mac
       target: dmg
       arch: arm64
@@ -241,7 +241,7 @@ jobs:
   verify_mac_signature:
     name: Verify macOS signature
     needs: [prepare, desktop_mac_arm64]
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-26
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}

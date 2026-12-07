@@ -75,7 +75,7 @@ Fork versions sort above every upstream release on the same minor version. Clien
    gh workflow run fork-release.yml --repo Paroxity/ParoxityCode --ref paroxity/stable -f publish=true
    ```
 
-These builds cover the CLI and desktop app only. Ship the iOS app separately; see [Mobile app](#mobile-app).
+The macOS jobs run on Blacksmith (`blacksmith-6vcpu-macos-26`), because GitHub's hosted macOS arm64 runners can queue for a long time. The Blacksmith GitHub App must stay installed on the Paroxity org. These builds cover the CLI and desktop app only. Ship the iOS app separately; see [Mobile app](#mobile-app).
 
 After a release is published, **Update everything** in a fork client moves the fleet. `t3 update` on a server also installs it. Desktop apps update themselves.
 
