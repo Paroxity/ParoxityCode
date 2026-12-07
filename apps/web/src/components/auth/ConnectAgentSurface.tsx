@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/client-runtime/contract-labels";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import { parseOAuthRedirectUri } from "@t3tools/shared/oauthRedirectUri";
 import { EyeIcon, type LucideIcon } from "lucide-react";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -50,20 +50,19 @@ export const accessConfig: Record<
 const ARM_DELAY_MS = 700;
 const UNSAFE_REDIRECT = msg("The environment returned an address this page will not open.");
 
-function followRedirect(url: string): boolean {
+/** "sent": an app's own scheme took the redirect, so the browser stays on this page. */
+function followRedirect(url: string): "refused" | "left" | "sent" {
   const safe = agentRedirectUrl(url);
-  if (safe !== null) window.location.replace(safe);
-  return safe !== null;
-}
-
-function redirectsToThisComputer(redirectHost: string): boolean {
-  return isLoopbackHost(new URL(`http://${redirectHost}`).hostname);
+  if (safe === null) return "refused";
+  window.location.replace(safe);
+  return parseOAuthRedirectUri(safe).kind === "native" ? "sent" : "left";
 }
 
 type Loaded =
   | { readonly status: "loading" }
   | { readonly status: "invalid"; readonly message: string }
-  | { readonly status: "ready"; readonly details: AuthMcpApprovalDetails };
+  | { readonly status: "ready"; readonly details: AuthMcpApprovalDetails }
+  | { readonly status: "sent" };
 
 const UNREACHABLE = msg("Could not reach this environment. Try again.");
 const isApprovalError = Schema.is(AuthMcpApprovalError);
@@ -171,9 +170,9 @@ export function McpConsent({
     void transport.load(authorization).then((answer) => {
       if (cancelled) return;
       if (answer.kind === "redirect") {
-        if (!followRedirect(answer.url)) {
-          setLoaded({ status: "invalid", message: m(UNSAFE_REDIRECT) });
-        }
+        const outcome = followRedirect(answer.url);
+        if (outcome === "refused") setLoaded({ status: "invalid", message: m(UNSAFE_REDIRECT) });
+        if (outcome === "sent") setLoaded({ status: "sent" });
         return;
       }
       setLoaded(
@@ -216,7 +215,9 @@ export function McpConsent({
     setPending(choice);
     setErrorMessage("");
     const answer = await transport.decide(authorization, decision);
-    if (answer.kind === "redirect" && followRedirect(answer.url)) return;
+    const outcome = answer.kind === "redirect" ? followRedirect(answer.url) : "refused";
+    if (outcome === "sent") setLoaded({ status: "sent" });
+    if (outcome !== "refused") return;
     setPending(null);
     setErrorMessage(
       answer.kind === "error"
@@ -254,7 +255,20 @@ export function McpConsent({
     );
   }
 
+  if (loaded.status === "sent") {
+    return (
+      <StandalonePage>
+        <ConnectAgentHeading
+          title={gt`Sent to the app`}
+          description={gt`Finish in the app that started this sign-in. You can close this page.`}
+        />
+        {footer}
+      </StandalonePage>
+    );
+  }
+
   const { details } = loaded;
+  const redirectKind = parseOAuthRedirectUri(authorization.redirect_uri ?? "").kind;
   const canApprove =
     armed &&
     pending === null &&
@@ -302,12 +316,20 @@ export function McpConsent({
           <T>Access goes to</T>
         </dt>
         <dd className="min-w-0 break-words font-medium">
-          {redirectsToThisComputer(details.redirectHost) ? (
+          {redirectKind === "loopback" ? (
             <T>
               <Var>{details.redirectHost}</Var>
               <span className="font-normal text-muted-foreground">
                 {" "}
                 on the computer that opened this page
+              </span>
+            </T>
+          ) : redirectKind === "native" ? (
+            <T>
+              <Var>{details.redirectHost}</Var>
+              <span className="font-normal text-muted-foreground">
+                {" "}
+                · the app on this device that opens these links
               </span>
             </T>
           ) : (

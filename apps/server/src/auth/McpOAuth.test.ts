@@ -246,12 +246,23 @@ it.effect("registers loopback and https clients and never redirects for an unver
         "https://user:pass@bot.example/callback",
         "https://bot.example/callback#",
         "http://localhost/callback#",
+        "myapp://oauth/callback#",
         "javascript:alert(1)",
+        "data:text/html,hi",
+        "chrome-extension://abcdef/callback",
+        "c:/callback",
+        `myapp://oauth/${"a".repeat(512)}`,
       ]) {
         const response = yield* register(handler, refused);
-        expect(response.status).toBe(400);
-        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+        expect(response.status, refused).toBe(400);
+        expect(yield* json<unknown>(response), refused).toMatchObject({
+          error: "invalid_redirect_uri",
+        });
       }
+      const refusedScheme = yield* register(handler, "javascript:alert(1)").pipe(
+        Effect.flatMap(json<{ error_description: string }>),
+      );
+      expect(refusedScheme.error_description).toContain("javascript:");
       // JSON escaping can inflate the signed client_id past what an authorize URL can carry.
       const oversized = yield* handler(
         at("/oauth/mcp/register", {
@@ -830,6 +841,55 @@ it.effect(
     }),
 );
 
+it.live(
+  "signs in a native app through this environment's own page, even on the linked tunnel",
+  () =>
+    withRoutes(
+      (handler, auth) =>
+        Effect.gen(function* () {
+          for (const [redirect, redirectHost] of [
+            ["myapp://oauth/callback", "myapp://oauth"],
+            ["com.vendor.app:/oauth", "com.vendor.app:"],
+          ] as const) {
+            const registered = yield* register(handler, redirect);
+            expect(registered.status, redirect).toBe(201);
+            const { client_id: clientId } = yield* json<{ client_id: string }>(registered);
+            const params = authorizeParams(clientId, redirect);
+            const query = new URLSearchParams(params).toString();
+
+            const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));
+            expect(handoff.headers.get("location"), redirect).toBe(`/connect-agent?${query}`);
+            const details = yield* handler(postJson("/oauth/mcp/approval", params)).pipe(
+              Effect.flatMap(json<Record<string, unknown>>),
+            );
+            expect(details).toMatchObject({ redirectHost });
+
+            const elsewhere = yield* handler(
+              at(
+                `/oauth/mcp/authorize?${new URLSearchParams(authorizeParams(clientId, `${redirect}/x`))}`,
+              ),
+            );
+            expect(elsewhere.status, redirect).toBe(400);
+            expect(elsewhere.headers.get("location")).toBeNull();
+
+            const pairing = yield* auth.issuePairingCredential();
+            const approved = yield* decide(handler, params, {
+              _tag: "pairing-code",
+              access: "auto",
+              code: pairing.credential,
+            });
+            expect(approved.status, redirect).toBe(200);
+            const callback = new URL(approved.redirectTo!);
+            expect(approved.redirectTo!.startsWith(`${redirect}?`), approved.redirectTo).toBe(true);
+            expect(callback.searchParams.get("code")).toEqual(expect.any(String));
+            expect(callback.searchParams.get("state")).toBe("state-1");
+            expect(callback.searchParams.get("iss")).toBe(ORIGIN);
+          }
+        }),
+      { ...notLinked, linked: true, cloudUserId: "user_1", tunnelHostname: "box.example.ts.net" },
+    ),
+);
+
 it.live("one-click approves only access the browser session holds the scopes for", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
@@ -969,4 +1029,10 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example:8443/cb")).toBe(false);
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
+  expect(matches("myapp://oauth/callback", "myapp://oauth/callback")).toBe(true);
+  expect(matches("myapp://oauth/callback", "myapp://oauth/other")).toBe(false);
+  expect(matches("myapp://oauth/callback", "myapp://oauth/callback?x=1")).toBe(false);
+  expect(matches("myapp://oauth/callback", "evil://oauth/callback")).toBe(false);
+  const long = `myapp://oauth/${"a".repeat(512)}`;
+  expect(matches(long, long)).toBe(false);
 });

@@ -17,6 +17,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { oauthRedirectLabel, parseOAuthRedirectUri } from "@t3tools/shared/oauthRedirectUri";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
@@ -144,8 +145,12 @@ export const layer = HttpApiBuilder.group(
             .pipe(Effect.result);
           const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
           if (Result.isSuccess(authorization)) {
-            // A link needs a plain pairing code, so it stays on this environment's own page.
-            const hosted = authorization.success.client.peerLink
+            // A link needs a plain pairing code, and the hosted app refuses app-scheme redirects,
+            // so both stay on this environment's own page.
+            const stayHere =
+              authorization.success.client.peerLink ||
+              parseOAuthRedirectUri(authorization.success.redirectUri).kind === "native";
+            const hosted = stayHere
               ? Option.none()
               : yield* hostedApprovalUrl(urls.issuer, url.search);
             return HttpServerResponse.redirect(
@@ -169,12 +174,16 @@ export const layer = HttpApiBuilder.group(
         Effect.gen(function* () {
           const resolved = yield* forwardedAuthorization(oauth, payload);
           if ("redirectTo" in resolved) return resolved;
+          const redirect = parseOAuthRedirectUri(resolved.redirectUri);
+          if (redirect.kind === "rejected") {
+            return yield* Effect.die("A validated redirect URI no longer parses.");
+          }
           const urls = yield* requestUrls;
           const session = yield* oauth.approvingSession(request, resolved);
           yield* noStore;
           return {
             clientName: resolved.client.name,
-            redirectHost: new URL(resolved.redirectUri).host,
+            redirectHost: oauthRedirectLabel(redirect),
             environmentHost: new URL(urls.issuer).host,
             ...(oauth.runtimeModeCeiling === undefined
               ? {}

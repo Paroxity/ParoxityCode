@@ -263,6 +263,10 @@
       "types": "./src/relayJwt.ts",
       "import": "./src/relayJwt.ts"
     },
+    "./oauthRedirectUri": {
+      "types": "./src/oauthRedirectUri.ts",
+      "import": "./src/oauthRedirectUri.ts"
+    },
     "./oauthScope": {
       "types": "./src/oauthScope.ts",
       "import": "./src/oauthScope.ts"
