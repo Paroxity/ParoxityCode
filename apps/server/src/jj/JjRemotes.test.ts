@@ -494,6 +494,29 @@ describeJj("JjRemotes private remote freshness", () => {
     ),
   );
 
+  it.effect("clears only the fetched bookmark's captured private ref on a scoped fetch", () =>
+    withJjRepo({ prefix: "t3-jj-fetch-scoped-private-", withRemote: true }, (repo) =>
+      Effect.gen(function* () {
+        const oid = (yield* runGit(repo.root, ["rev-parse", "refs/heads/main"])).trim();
+        const fetchedRef = "refs/t3/remotes/origin/main";
+        const untouchedRef = "refs/t3/remotes/origin/other";
+        yield* runGit(repo.root, ["update-ref", fetchedRef, oid]);
+        yield* runGit(repo.root, ["update-ref", untouchedRef, oid]);
+        const remotes = makeJjRemotes({ driver: repo.driver, process: repo.process });
+        yield* remotes.fetchRemote({
+          cwd: repo.root,
+          remoteName: "origin",
+          refName: "origin/main",
+        });
+        assert.equal(
+          (yield* runGit(repo.root, ["for-each-ref", "--format=%(refname)", fetchedRef])).trim(),
+          "",
+        );
+        assert.equal((yield* runGit(repo.root, ["rev-parse", untouchedRef])).trim(), oid);
+      }),
+    ),
+  );
+
   it.effect("clears only the successfully pushed bookmark's captured private ref", () =>
     withJjRepo({ prefix: "t3-jj-push-private-", withRemote: true }, (repo) =>
       Effect.gen(function* () {
@@ -523,6 +546,8 @@ describeJj("JjRemotes private remote freshness", () => {
 
   it.effect.each([
     ["preserves a newer background fetch when compare-delete loses the race", "race"],
+    ["ignores a private ref pruned before compare-delete runs", "deleted"],
+    ["propagates broken private ref errors", "broken"],
     ["propagates real private ref deletion errors", "error"],
   ] as const)("%s", ([, mode]) =>
     withJjRepo({ prefix: `t3-jj-private-${mode}-`, withRemote: true }, (repo) =>
@@ -554,7 +579,15 @@ describeJj("JjRemotes private remote freshness", () => {
                       allowNonZeroExit: true,
                     });
                   }
-                  yield* runGit(repo.root, ["update-ref", ref, newerOid]).pipe(Effect.orDie);
+                  if (mode === "deleted") {
+                    yield* runGit(repo.root, ["update-ref", "-d", ref]).pipe(Effect.orDie);
+                  } else if (mode === "broken") {
+                    yield* repo.fileSystem
+                      .writeFileString(repo.path.join(repo.root, ".git", ref), "not-an-oid\n")
+                      .pipe(Effect.orDie);
+                  } else {
+                    yield* runGit(repo.root, ["update-ref", ref, newerOid]).pipe(Effect.orDie);
+                  }
                 }
                 return yield* repo.process.run(input);
               }),
@@ -564,14 +597,24 @@ describeJj("JjRemotes private remote freshness", () => {
         if (mode === "error") {
           const failure = yield* fetch.pipe(Effect.flip);
           assert.include(failure.detail, "Permission denied");
+        } else if (mode === "broken") {
+          const failure = yield* fetch.pipe(Effect.flip);
+          assert.include(failure.detail, "unable to resolve reference");
         } else {
           yield* fetch;
         }
         assert.equal(deletionAttempts, 1);
-        assert.equal(
-          (yield* runGit(repo.root, ["rev-parse", ref])).trim(),
-          mode === "race" ? newerOid : oldOid,
-        );
+        if (mode === "deleted") {
+          assert.equal(
+            (yield* runGit(repo.root, ["for-each-ref", "--format=%(refname)", ref])).trim(),
+            "",
+          );
+        } else if (mode !== "broken") {
+          assert.equal(
+            (yield* runGit(repo.root, ["rev-parse", ref])).trim(),
+            mode === "race" ? newerOid : oldOid,
+          );
+        }
       }),
     ),
   );

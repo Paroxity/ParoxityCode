@@ -66,6 +66,22 @@ const capturePrivateRemoteRefs = Effect.fn("JjRemotes.capturePrivateRemoteRefs")
   return refs;
 });
 
+function isPrivateRemoteRefCompareDeleteRace(stderr: string, ref: string, oid: string): boolean {
+  const lockPrefix = `cannot lock ref '${ref}': `;
+  const movedPrefix = `${lockPrefix}is at `;
+  const movedSuffix = ` but expected ${oid}`;
+  const missingExpected = `${lockPrefix}reference is missing but expected ${oid}`;
+  const missingUnresolved = `${lockPrefix}unable to resolve reference '${ref}'`;
+  return stderr.split(/\r?\n/).some((rawLine) => {
+    const line = rawLine.trim();
+    return (
+      (line.includes(movedPrefix) && line.includes(movedSuffix)) ||
+      line.includes(missingExpected) ||
+      line.endsWith(missingUnresolved)
+    );
+  });
+}
+
 const deleteCapturedPrivateRemoteRefs = Effect.fn("JjRemotes.deleteCapturedPrivateRemoteRefs")(
   function* (
     process: VcsProcess.VcsProcess["Service"],
@@ -82,12 +98,7 @@ const deleteCapturedPrivateRemoteRefs = Effect.fn("JjRemotes.deleteCapturedPriva
         { allowNonZeroExit: true, timeoutMs: 10_000 },
       ).pipe(mapJjFailure(operation, paths.cwd, "Could not clear background remote refs."));
       // Keep a background fetch that won the race; never delete a ref we did not capture.
-      const compareFailed =
-        (result.stderr.includes(`cannot lock ref '${ref}': is at `) &&
-          result.stderr.includes(`but expected ${oid}`)) ||
-        result.stderr.includes(
-          `cannot lock ref '${ref}': reference is missing but expected ${oid}`,
-        );
+      const compareFailed = isPrivateRemoteRefCompareDeleteRace(result.stderr, ref, oid);
       if (result.exitCode !== 0 && !compareFailed) {
         return yield* new GitCommandError({
           operation,
@@ -330,6 +341,7 @@ export const makeJjRemotes = (deps: JjRemoteOpsDeps): JjRemoteOps => {
       gitPaths,
       "JjRemotes.fetchRemote",
       input.remoteName,
+      bookmark,
     );
     yield* run(
       "JjRemotes.fetchRemote",
