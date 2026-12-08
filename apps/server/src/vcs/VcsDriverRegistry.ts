@@ -17,7 +17,7 @@ import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 
 const DETECTION_CACHE_CAPACITY = 2_048;
-// Detection costs three git processes per cwd; cached hits still stat disk, so TTL bounds only undetectable changes.
+// Cached hits still stat disk, so the TTL bounds only undetectable changes.
 const DETECTION_CACHE_TTL = Duration.minutes(5);
 
 export interface VcsDriverResolveInput {
@@ -45,20 +45,22 @@ export class VcsDriverRegistry extends Context.Service<
   }
 >()("t3/vcs/VcsDriverRegistry") {}
 
-function detectionCacheKey(input: {
-  readonly cwd: string;
-  readonly requestedKind: VcsDriverKind | "auto";
-}): string {
-  return `${input.requestedKind}\0${input.cwd}`;
+// Auto-detection probes jj before Git, so it can't share Git's cached probes.
+function normalizeDetectionKind(requestedKind: VcsDriverKind | "auto"): VcsDriverKind | "auto" {
+  return requestedKind === "unknown" ? "auto" : requestedKind;
+}
+
+function detectionCacheKey(cwd: string, kind: VcsDriverKind | "auto"): string {
+  return `${kind}\0${cwd}`;
 }
 
 function parseDetectionCacheKey(key: string): {
   readonly cwd: string;
-  readonly requestedKind: VcsDriverKind | "auto";
+  readonly kind: VcsDriverKind | "auto";
 } {
   const separatorIndex = key.indexOf("\0");
   return {
-    requestedKind: key.slice(0, separatorIndex) as VcsDriverKind | "auto",
+    kind: key.slice(0, separatorIndex) as VcsDriverKind | "auto",
     cwd: key.slice(separatorIndex + 1),
   };
 }
@@ -224,10 +226,10 @@ export const make = Effect.gen(function* () {
   >(
     (key) =>
       Effect.gen(function* () {
-        const input = parseDetectionCacheKey(key);
-        const handle = yield* detectResolvedKind(input);
+        const { cwd, kind } = parseDetectionCacheKey(key);
+        const handle = yield* detectResolvedKind({ cwd, requestedKind: kind });
         if (handle === null) return null;
-        const disk = yield* readDiskState(input.cwd, handle.repository);
+        const disk = yield* readDiskState(cwd, handle.repository);
         return { handle, markerEntries: disk?.markerEntries ?? [] };
       }),
     {
@@ -245,7 +247,7 @@ export const make = Effect.gen(function* () {
         return null;
       const requestedKind = yield* projectConfig.resolveKind(input);
       if (input.jjOnly && requestedKind === "git") return null;
-      const key = detectionCacheKey({ cwd: input.cwd, requestedKind });
+      const key = detectionCacheKey(input.cwd, normalizeDetectionKind(requestedKind));
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;
       const disk = yield* readDiskState(input.cwd, cached.handle.repository);

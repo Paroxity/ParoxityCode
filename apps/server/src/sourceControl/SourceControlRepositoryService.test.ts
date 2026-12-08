@@ -92,7 +92,7 @@ function layer(input: {
     ),
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-        resolveLink: () => undefined,
+        resolveLink: () => Effect.undefined,
         get: () => Effect.succeed(input.provider ?? makeProvider()),
       }),
     ),
