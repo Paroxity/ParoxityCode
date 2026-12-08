@@ -67,6 +67,23 @@ vi.mock(import("./BranchPicker"), async (original) => {
     },
   };
 });
+// Real query data keeps its identity between renders; DiffPanel retains values by identity.
+const statusData = new Map<string | null, object>();
+const statusFor = (unsupportedReason: string | null) => {
+  let data = statusData.get(unsupportedReason);
+  if (data === undefined) {
+    data = {
+      vcs: { kind: "git", unsupportedReason },
+      isRepo: true,
+      refName: "main",
+      refs: [],
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+    };
+    statusData.set(unsupportedReason, data);
+  }
+  return data;
+};
+
 vi.mock("../state/query", () => ({
   formatEnvironmentQueryError: () => "The environment request failed.",
   useEnvironmentQueryRefresh: () => ({ refresh: state.refresh, isPending: false }),
@@ -74,13 +91,7 @@ vi.mock("../state/query", () => ({
     data:
       query === null || query === "diff-preview" || query === "branch-commits"
         ? null
-        : {
-            vcs: { kind: "git", unsupportedReason: state.unsupportedReason },
-            isRepo: true,
-            refName: "main",
-            refs: [],
-            workingTree: { files: [], insertions: 0, deletions: 0 },
-          },
+        : statusFor(state.unsupportedReason),
     isPending: false,
     refresh: state.refresh,
   }),

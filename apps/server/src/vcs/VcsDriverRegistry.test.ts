@@ -128,7 +128,8 @@ describe("VcsDriverRegistry", () => {
           repoDir,
         );
         assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
-        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 2);
+        // Auto-detection probes jj first, so it keeps its own cache entry apart from "git".
+        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 3);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );

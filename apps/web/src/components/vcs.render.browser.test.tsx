@@ -269,7 +269,7 @@ it.each(["Temporary refs failure", "This Jujutsu repository cannot be read."])(
           cwd="/repo"
           value="main"
           onValueChange={vi.fn()}
-          startFromOrigin={false}
+          startFromOrigin
           onStartFromOriginChange={vi.fn()}
         />,
       ),

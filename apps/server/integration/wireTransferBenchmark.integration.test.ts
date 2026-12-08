@@ -1255,6 +1255,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         invalidateRemoteStatus: () => Effect.void,
         invalidateStatus: () => Effect.void,
         headPath: () => Effect.succeed(null),
+        withRefreshScope: (_cwd, effect) => effect,
       });
 
       // The fork's broadcaster and Ws.layer ask the registry for jj; the benchmark has no repo.
