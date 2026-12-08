@@ -9493,6 +9493,8 @@
   "3a3b74e78a9cdfbb": "Vérification de la demande de connexion",
   "bf6cf9f06276433c": "Un instant, le temps que cet environnement vérifie la demande de l’agent.",
   "9b8d730a3582217a": "Cette connexion ne peut pas se poursuivre",
+  "da56907f0665b327": "Envoyé à l’app",
+  "bb1d1c7c2af06d97": "Terminez dans l’app qui a lancé cette connexion. Vous pouvez fermer cette page.",
   "3f4fbbcf677e2848": ["Connecter ", ["app"]],
   "c0fc97d53012261d": "Coller un code",
   "87bf5fac913854c3": "Approbation…",
@@ -9555,6 +9557,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· l’app de cet appareil qui ouvre ces liens"]
     }
   ],
   "d45fa27e38818ed1": [

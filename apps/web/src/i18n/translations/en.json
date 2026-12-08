@@ -9288,6 +9288,8 @@
   "3a3b74e78a9cdfbb": "Checking the sign-in request",
   "bf6cf9f06276433c": "One moment while this environment verifies the agent's request.",
   "9b8d730a3582217a": "This sign-in cannot continue",
+  "da56907f0665b327": "Sent to the app",
+  "bb1d1c7c2af06d97": "Finish in the app that started this sign-in. You can close this page.",
   "3f4fbbcf677e2848": ["Connect ", ["app"]],
   "c0fc97d53012261d": "Paste a code",
   "87bf5fac913854c3": "Approving…",
@@ -9350,6 +9352,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "on the computer that opened this page"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· the app on this device that opens these links"]
     }
   ],
   "d45fa27e38818ed1": [

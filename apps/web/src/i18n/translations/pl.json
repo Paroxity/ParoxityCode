@@ -10388,6 +10388,8 @@
   "3a3b74e78a9cdfbb": "Sprawdzanie żądania logowania",
   "bf6cf9f06276433c": "Chwila, to środowisko weryfikuje żądanie agenta.",
   "9b8d730a3582217a": "To logowanie nie może być kontynuowane",
+  "da56907f0665b327": "Wysłano do aplikacji",
+  "bb1d1c7c2af06d97": "Dokończ w aplikacji, która rozpoczęła to logowanie. Możesz zamknąć tę stronę.",
   "3f4fbbcf677e2848": ["Połącz ", ["app"]],
   "c0fc97d53012261d": "Wklej kod",
   "87bf5fac913854c3": "Zatwierdzanie…",
@@ -10450,6 +10452,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "na komputerze, który otworzył tę stronę"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· aplikacja na tym urządzeniu, która otwiera te linki"]
     }
   ],
   "d45fa27e38818ed1": [

@@ -19,6 +19,11 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import {
+  oauthRedirectMatches,
+  parseOAuthRedirectUri,
+  type OAuthRedirectRejection,
+} from "@t3tools/shared/oauthRedirectUri";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -61,7 +66,6 @@ const MAX_REDIRECT_URI_LENGTH = 512;
 const MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS = 5;
 const MAX_CLIENT_ID_LENGTH = 10_240;
 const DEFAULT_CLIENT_NAME = "MCP client";
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 
@@ -106,32 +110,29 @@ export const authorizationServerMetadata = (
   authorization_response_iss_parameter_supported: true,
 });
 
-const parseRedirect = (value: string): URL | undefined => {
-  // URL.hash misses empty fragments, which RFC 6749 §3.1.2 also forbids.
-  if (value.length > MAX_REDIRECT_URI_LENGTH || value.includes("#")) return undefined;
-  try {
-    const url = new URL(value);
-    const allowed =
-      url.protocol === "https:" ||
-      (url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname));
-    return allowed && url.username === "" && url.password === "" ? url : undefined;
-  } catch {
-    return undefined;
-  }
+const ACCEPTED_REDIRECTS =
+  "https, http on localhost, 127.0.0.1 or [::1], or an app's own URI scheme";
+
+interface RefusedRedirect {
+  readonly reason: OAuthRedirectRejection | "too-long";
+  readonly scheme?: string;
+}
+
+const refusedRedirect = (value: string): RefusedRedirect | undefined => {
+  if (value.length > MAX_REDIRECT_URI_LENGTH) return { reason: "too-long" };
+  const parsed = parseOAuthRedirectUri(value);
+  return parsed.kind === "rejected" ? parsed : undefined;
 };
 
-/** Loopback redirects ignore port (RFC 8252 §7.3); HTTPS redirects match exactly. */
-export const redirectMatches = (registered: string, presented: string): boolean => {
-  const left = parseRedirect(registered);
-  const right = parseRedirect(presented);
-  if (left === undefined || right === undefined) return false;
-  if (left.protocol === "https:" || right.protocol === "https:") return left.href === right.href;
-  return (
-    left.hostname === right.hostname &&
-    left.pathname === right.pathname &&
-    left.search === right.search
-  );
-};
+const refusedRedirectDescription = (refused: RefusedRedirect) =>
+  refused.reason === "refused-scheme"
+    ? `Redirect URIs cannot use the ${refused.scheme}: scheme. Use ${ACCEPTED_REDIRECTS}.`
+    : `Redirect URIs must be ${ACCEPTED_REDIRECTS}.`;
+
+export const redirectMatches = (registered: string, presented: string): boolean =>
+  registered.length <= MAX_REDIRECT_URI_LENGTH &&
+  presented.length <= MAX_REDIRECT_URI_LENGTH &&
+  oauthRedirectMatches(registered, presented);
 
 const sameResource = (urls: McpOAuthUrls, presented: string | undefined): boolean => {
   if (presented === undefined) return true;
@@ -340,11 +341,17 @@ const make = Effect.gen(function* () {
           error_description: `Register between 1 and ${MAX_REDIRECT_URIS} redirect URIs.`,
         });
       }
-      if (!redirectUris.every((uri) => parseRedirect(uri) !== undefined)) {
+      for (const uri of redirectUris) {
+        const refused = refusedRedirect(uri);
+        if (refused === undefined) continue;
+        yield* Effect.logWarning("MCP client registration refused a redirect URI", {
+          scheme: refused.scheme,
+          reason: refused.reason,
+          length: uri.length,
+        });
         return yield* new AuthMcpRegistrationError({
           error: "invalid_redirect_uri",
-          error_description:
-            "Redirect URIs must be https, or http on localhost, 127.0.0.1 or [::1].",
+          error_description: refusedRedirectDescription(refused),
         });
       }
       // RFC 7591 allows ignoring unsupported registration options; all clients use public PKCE.

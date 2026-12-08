@@ -46,15 +46,21 @@ it("checks a typed code even in a signed-in browser, and approves without one at
   expect(resolveApprovalDecision({ code: "", access, details: signedOut })).toBeNull();
 });
 
-it("follows only https or loopback http redirects to an agent", () => {
+it("follows https, loopback http, or app-scheme redirects to an agent", () => {
   expect(agentRedirectUrl("https://www.cursor.com/cb?code=x")).toBe(
     "https://www.cursor.com/cb?code=x",
   );
   expect(agentRedirectUrl("http://localhost:51234/callback?code=x")).toBe(
     "http://localhost:51234/callback?code=x",
   );
+  const query = `code=${"c".repeat(600)}&state=${"s".repeat(600)}&iss=https%3A%2F%2Fbox.example`;
+  expect(agentRedirectUrl(`myapp://oauth/callback?${query}`)).toBe(
+    `myapp://oauth/callback?${query}`,
+  );
+  expect(agentRedirectUrl(`com.vendor.app:/oauth?${query}`)).toBe(`com.vendor.app:/oauth?${query}`);
   for (const url of [
     "javascript:alert(document.domain)",
+    "JavaScript:alert(document.domain)",
     "data:text/html,hi",
     "http://evil.example/cb",
     "not a url",

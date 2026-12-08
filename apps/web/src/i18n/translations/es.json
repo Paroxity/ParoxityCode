@@ -9431,6 +9431,8 @@
   "3a3b74e78a9cdfbb": "Comprobando la solicitud de inicio de sesión",
   "bf6cf9f06276433c": "Un momento mientras este entorno verifica la solicitud del agente.",
   "9b8d730a3582217a": "Este inicio de sesión no puede continuar",
+  "da56907f0665b327": "Enviado a la app",
+  "bb1d1c7c2af06d97": "Termina en la app que inició este inicio de sesión. Puedes cerrar esta página.",
   "3f4fbbcf677e2848": ["Conectar ", ["app"]],
   "c0fc97d53012261d": "Pegar un código",
   "87bf5fac913854c3": "Aprobando…",
@@ -9493,6 +9495,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "en el ordenador que abrió esta página"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· la app de este dispositivo que abre estos enlaces"]
     }
   ],
   "d45fa27e38818ed1": [

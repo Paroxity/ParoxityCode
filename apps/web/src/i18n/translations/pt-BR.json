@@ -9471,6 +9471,8 @@
   "3a3b74e78a9cdfbb": "Verificando a solicitação de login",
   "bf6cf9f06276433c": "Um momento enquanto este ambiente verifica a solicitação do agente.",
   "9b8d730a3582217a": "Este login não pode continuar",
+  "da56907f0665b327": "Enviado ao app",
+  "bb1d1c7c2af06d97": "Conclua no app que iniciou este login. Você pode fechar esta página.",
   "3f4fbbcf677e2848": ["Conectar ", ["app"]],
   "c0fc97d53012261d": "Colar um código",
   "87bf5fac913854c3": "Aprovando…",
@@ -9533,6 +9535,17 @@
       "t": "span",
       "i": 2,
       "c": [" ", "no computador que abriu esta página"]
+    }
+  ],
+  "3079138d0d8abc07": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [" ", "· o app neste dispositivo que abre estes links"]
     }
   ],
   "d45fa27e38818ed1": [
