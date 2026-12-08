@@ -86,7 +86,7 @@ const withWorkflow = <A, E>(
             Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-              resolveLink: () => undefined,
+              resolveLink: () => Effect.undefined,
               resolve: () => provider,
               // A known forge's remote is read by that forge, so lookups reach `get` too.
               get: () => provider,

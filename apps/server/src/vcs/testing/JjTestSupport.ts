@@ -234,7 +234,7 @@ export const stubSourceControlProviders =
   SourceControlProviderRegistry.SourceControlProviderRegistry.pipe(
     Effect.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-        resolveLink: () => undefined,
+        resolveLink: () => Effect.undefined,
         resolve: () => unknownSourceControlProvider,
         resolveHandle: () =>
           unknownSourceControlProvider.pipe(

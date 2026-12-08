@@ -121,7 +121,11 @@ export const make = Effect.gen(function* () {
     }
     // `colocatedGitCommand` picks the options it passes through; only the nullable timeout, which
     // it has no notion of, has to be dropped here.
-    const { timeoutMs, ...passthrough } = input;
+    const { timeoutMs, stdin, ...rest } = input;
+    if (stdin !== undefined && typeof stdin !== "string") {
+      return yield* jjFailure(input.operation, input.cwd, "Binary stdin is not supported here.");
+    }
+    const passthrough = stdin === undefined ? rest : { ...rest, stdin };
     return yield* JjProcess.colocatedGitCommand(
       process,
       input.operation,

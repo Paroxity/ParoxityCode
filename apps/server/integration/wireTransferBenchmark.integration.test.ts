@@ -204,6 +204,7 @@ import * as UsageService from "../src/usage/UsageService.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "../src/vcs/VcsProvisioningService.ts";
+import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsStatusBroadcaster from "../src/vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowRuntime from "../src/workflows/WorkflowRuntime.ts";
 import * as Workflows from "../src/workflows/Workflows.ts";
@@ -1256,6 +1257,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         headPath: () => Effect.succeed(null),
       });
 
+      // The fork's broadcaster and Ws.layer ask the registry for jj; the benchmark has no repo.
+      const layerVcsDriverRegistry = Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+        detect: () => Effect.succeed(null),
+      });
       const layerVcs = VcsStatusBroadcaster.layer.pipe(
         Layer.provide(
           Layer.succeed(
@@ -1264,6 +1269,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           ),
         ),
         Layer.provide(layerGitWorkflow),
+        Layer.provide(layerVcsDriverRegistry),
       );
 
       const layerTelemetry = Layer.effect(
@@ -1432,6 +1438,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         layerThreadManagement,
         layerGitWorkflow,
         layerVcs,
+        layerVcsDriverRegistry,
         layerDesktopTelemetry,
         layerTelemetry,
         layerEnrichment,

@@ -2077,7 +2077,9 @@ describe("storage cleanup reports and local file policies", () => {
             probed.push(target);
             return result;
           });
-        const { service, repo, setProjectRoots } = yield* cleanupFixture(undefined, sql).pipe(
+        const { service, repo, setProjectRoots } = yield* cleanupFixture(undefined, {
+          sqlOverride: sql,
+        }).pipe(
           Effect.provideService(FileSystem.FileSystem, {
             ...fs,
             exists: (target) =>

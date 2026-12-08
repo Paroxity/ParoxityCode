@@ -768,7 +768,7 @@ it.effect("keeps colocated jj markers on Git when repository selection requests 
       Layer.provide(
         Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
           discover: Effect.succeed([]),
-          resolveLink: () => undefined,
+          resolveLink: () => Effect.undefined,
         }),
       ),
     );

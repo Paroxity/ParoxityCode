@@ -320,7 +320,7 @@ describe("makeJjAvailability", () => {
           }).pipe(Layer.provide(NodeServices.layer)),
           NodeServices.layer,
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-            resolveLink: () => undefined,
+            resolveLink: () => Effect.undefined,
             discover: Effect.succeed([]),
           }),
           Layer.mock(VcsProcess.VcsProcess)({
