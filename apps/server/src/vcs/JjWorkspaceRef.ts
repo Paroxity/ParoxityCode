@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the workspace name helpers are pure, so they cannot
+// oxlint-disable effecttsgo/node-builtin-import -- the workspace name helpers are pure, so they cannot
 // take an injected service.
 import * as NodeCrypto from "node:crypto";
 

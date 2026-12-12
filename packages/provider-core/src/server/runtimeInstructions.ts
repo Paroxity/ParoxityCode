@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A few synchronous stats while building turn text; adapters build it outside any FileSystem service.
+// oxlint-disable effecttsgo/node-builtin-import -- A few synchronous stats while building turn text; adapters build it outside any FileSystem service.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

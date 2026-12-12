@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads install.ps1 and resolves the desktop app's electron-updater semver.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads install.ps1 and resolves the desktop app's electron-updater semver.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";

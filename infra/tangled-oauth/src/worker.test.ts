@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - runs the Worker's SQL and migrations on node:sqlite.
+// oxlint-disable effecttsgo/node-builtin-import -- runs the Worker's SQL and migrations on node:sqlite.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";

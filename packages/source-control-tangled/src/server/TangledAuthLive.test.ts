@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - verifies the DPoP proofs' signatures and PKCE with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- verifies the DPoP proofs' signatures and PKCE with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "@effect/vitest";

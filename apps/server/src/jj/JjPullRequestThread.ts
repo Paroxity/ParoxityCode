@@ -218,7 +218,8 @@ export const makeJjPullRequestThread = (deps: JjPullRequestThreadDeps): JjPullRe
 
       let sourceHeadCommitId: string | null = null;
       const importedSource = sourceRepository
-        ? yield* Effect.gen(function* () {
+        ? // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- the step's early returns end only this step
+          yield* Effect.gen(function* () {
             const cloneUrls = yield* provider.getRepositoryCloneUrls({
               cwd: hostingCwd,
               repository: sourceRepository,

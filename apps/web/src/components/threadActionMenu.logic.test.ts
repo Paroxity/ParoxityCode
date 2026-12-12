@@ -43,6 +43,7 @@ describe("buildThreadActionMenuItems", () => {
       id: "copy-branch",
       label: "Bookmark",
       icon: "git-branch",
+      separatorBefore: true,
     });
   });
 

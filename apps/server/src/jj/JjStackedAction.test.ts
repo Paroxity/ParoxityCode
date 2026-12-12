@@ -329,7 +329,7 @@ describeJj("JjStackedAction commit phase", () => {
   it.effect.each(
     [undefined, "   ", "  Replacement\nTyped body  "].map((commitMessage) => ({
       commitMessage,
-      name: `${JSON.stringify(commitMessage)}`,
+      name: JSON.stringify(commitMessage),
     })),
   )("uses typed text before the existing description: $name", ({ commitMessage }) =>
     withRepo(({ actions, driver, fileSystem, path, root }) =>

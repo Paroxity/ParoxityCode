@@ -1313,7 +1313,7 @@ export default function DiffPanel({
       .getState()
       .selectTurnRepository(threadRef, selectedTurn.runId, key === ALL_REPOSITORIES ? null : key);
   };
-  const selectScopeValue = (value: string) => {
+  const selectScopeValue = useStableCallback((value: string) => {
     if (!vcsActionsSupported) return;
     if (value === "unstaged" || value === "branch") {
       selectGitScope(value);
@@ -1337,7 +1337,7 @@ export default function DiffPanel({
       const turn = orderedTurnDiffSummaries.find((summary) => `turn:${summary.runId}` === value);
       if (turn) selectTurn(turn.runId);
     }
-  };
+  });
 
   // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
   const narrowHeaderHidden =

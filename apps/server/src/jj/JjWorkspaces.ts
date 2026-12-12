@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the exported path helper is pure, so it cannot take
+// oxlint-disable effecttsgo/node-builtin-import -- the exported path helper is pure, so it cannot take
 // the Path service; the operations below use the injected one.
 import * as NodePath from "node:path";
 

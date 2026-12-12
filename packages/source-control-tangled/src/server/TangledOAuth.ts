@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's crypto has no synchronous P-256 keygen or sign.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's crypto has no synchronous P-256 keygen or sign.
 import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";

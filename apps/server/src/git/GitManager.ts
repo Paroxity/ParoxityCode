@@ -2041,8 +2041,8 @@ export const make = Effect.gen(function* () {
       hasUpstream: details.hasUpstream,
       upstreamRef: details.upstreamRef,
       ...(details.aheadCount === undefined ? {} : { aheadCount: details.aheadCount }),
-      verifyPublishedHead: (branch, pushRemoteRef) =>
-        Effect.gen(function* () {
+      verifyPublishedHead: Effect.fn("GitManager.verifyPublishedHead")(
+        function* (branch, pushRemoteRef) {
           return yield* verifyPublishedPrHead(
             cwd,
             branch,
@@ -2055,7 +2055,8 @@ export const make = Effect.gen(function* () {
                 }
               : yield* gitCore.resolvePushTarget(cwd, { branch, hasUpstream: false }),
           );
-        }),
+        },
+      ),
       readRangeContext: gitCore.readRangeContext,
       executeGit: gitCore.execute,
       providerCwd: cwd,

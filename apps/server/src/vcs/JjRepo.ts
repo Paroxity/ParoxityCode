@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the repo-pointer helper is pure, so it cannot take the Path service.
 import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";

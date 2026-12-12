@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect has no address block list or getaddrinfo lookup.
 import * as NodeDns from "node:dns";
 import * as NodeNet from "node:net";
 
@@ -54,6 +53,7 @@ const bare = (host: string) => host.replace(/^\[(.*)\]$/u, "$1").toLowerCase();
 /** A host Tangled data named that the server refuses to send requests, or tokens, to. */
 export class PrivateHostError extends Schema.TaggedError<PrivateHostError>()("PrivateHostError", {
   host: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     return `${this.host} is not a public address.`;
@@ -87,7 +87,7 @@ const resolvingHostGuard = Effect.fn("PublicHostGuard.resolve")(function* (rawHo
   if (NodeNet.isIP(host) !== 0) return;
   const addresses = yield* resolveAll(host).pipe(
     Effect.timeout(LOOKUP_TIMEOUT),
-    Effect.mapError(() => new PrivateHostError({ host })),
+    Effect.mapError((cause) => new PrivateHostError({ host, cause })),
   );
   if (addresses.length === 0 || !addresses.every(({ address }) => isGloballyRoutable(address)))
     return yield* new PrivateHostError({ host });

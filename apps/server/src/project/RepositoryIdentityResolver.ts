@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - synchronous marker discovery keeps the resolver layer platform-independent.
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous marker discovery keeps the resolver layer platform-independent.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

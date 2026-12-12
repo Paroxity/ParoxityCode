@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- test fixtures build real jj repositories synchronously, outside any Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as SourceControlProviderRegistry from "../../sourceControl/SourceControlProviderRegistry.ts";
 import { isJjVersionSupported, parseJjVersion } from "../JjAvailability.ts";
 import * as JjVcsDriver from "../JjVcsDriver.ts";
+import * as JjWorkflow from "../../jj/JjWorkflow.ts";
 import type * as VcsDriver from "../VcsDriver.ts";
 import * as VcsProcess from "../VcsProcess.ts";
 
@@ -257,3 +258,6 @@ export const unusedJjCheckpoints: VcsDriver.VcsCheckpointOps = {
   listAuthoredPaths: () => Effect.die("unexpected listAuthoredPaths"),
   deleteCheckpointRefs: () => Effect.die("unexpected deleteCheckpointRefs"),
 };
+
+/** Satisfies a Git-only layer's JjWorkflow dependency; any jj workflow call fails as unimplemented. */
+export const layerUnusedJjWorkflow = Layer.mock(JjWorkflow.JjWorkflow)({});

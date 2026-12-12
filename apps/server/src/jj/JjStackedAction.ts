@@ -330,7 +330,8 @@ export const makeJjStackedAction = (deps: JjStackedActionDeps): JjStackedActionO
         : { status: "skipped_not_requested" as const };
 
       const pushed = wantsPush
-        ? yield* Effect.gen(function* () {
+        ? // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- the step's early returns end only this step
+          yield* Effect.gen(function* () {
             yield* Ref.set(currentPhase, "push");
             yield* emit({ kind: "phase_started", phase: "push", label: "Pushing..." });
             if (refName === null) {
@@ -382,7 +383,8 @@ export const makeJjStackedAction = (deps: JjStackedActionDeps): JjStackedActionO
       const push = pushed.result;
 
       const pr = wantsPr
-        ? yield* Effect.gen(function* () {
+        ? // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- the step's early returns end only this step
+          yield* Effect.gen(function* () {
             yield* Ref.set(currentPhase, "pr");
             const reads = yield* changeRequestReads(cwd);
             return yield* runChangeRequestStep({
@@ -456,7 +458,8 @@ export const makeJjStackedAction = (deps: JjStackedActionDeps): JjStackedActionO
         input.preResolvedSuggestion ??
         (commitMessage
           ? { commitMessage }
-          : yield* Effect.gen(function* () {
+          : // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- the step's early returns end only this step
+            yield* Effect.gen(function* () {
               yield* input.emit({
                 kind: "phase_started",
                 phase: "commit",

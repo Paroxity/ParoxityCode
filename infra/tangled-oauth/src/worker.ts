@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - a plain fetch Worker with no Effect runtime.
+// oxlint-disable effecttsgo/global-date -- a plain fetch Worker with no Effect runtime.
 /**
  * The public OAuth client T3 servers sign in to Tangled as: its metadata and redirect target. A
  * server files a sign-in's `state` and polls for the callback with the token it got back. D1, not

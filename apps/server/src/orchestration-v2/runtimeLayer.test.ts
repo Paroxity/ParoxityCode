@@ -70,7 +70,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import * as JjWorkflow from "../jj/JjWorkflow.ts";
+import { layerUnusedJjWorkflow } from "../vcs/testing/JjTestSupport.ts";
 import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -215,7 +215,7 @@ const layerPlatformTest = Layer.mergeAll(
         Layer.provide(layerGitVcsDriverTest),
         Layer.provide(layerSourceControlProviderRegistryTest),
         Layer.provide(layerVcsDriverRegistryTest),
-        Layer.provide(Layer.mock(JjWorkflow.JjWorkflow)({})),
+        Layer.provide(layerUnusedJjWorkflow),
         Layer.provide(JjVcsDriver.layer.pipe(Layer.provide(layerVcsProcess))),
         Layer.provide(NodeServices.layer),
       ),
@@ -331,7 +331,7 @@ const layerProjectServiceTest = RuntimeLayer.layerProjectService.pipe(
 
 const layerGitWorkflowTest = Layer.merge(
   GitWorkflow.layerGitOnly.pipe(
-    Layer.provide(Layer.mock(JjWorkflow.JjWorkflow)({})),
+    Layer.provide(layerUnusedJjWorkflow),
     Layer.provide(JjVcsDriver.layer),
     Layer.provide(layerGitVcsDriverTest),
     Layer.provide(layerVcsDriverRegistryTest),
