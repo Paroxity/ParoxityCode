@@ -361,6 +361,13 @@ export const cleanupFixture = (
         invalidateStatus: () => Effect.void,
         branchPullRequest: (input: { branch: string }) =>
           Effect.sync(() => branchPullRequests[input.branch] ?? null),
+        commitPullRequest: (input: { commit: string }) =>
+          Effect.sync(
+            () =>
+              Object.values(branchPullRequests).find(
+                (pullRequest) => pullRequest.headSha === input.commit,
+              ) ?? null,
+          ),
       } as unknown as GitManager.GitManager["Service"]),
       Effect.provideService(TerminalManager.TerminalManager, {
         listMetadata: Effect.sync(() => terminals),

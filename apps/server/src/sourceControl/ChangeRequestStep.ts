@@ -532,7 +532,11 @@ export function parseCustomCommitMessage(raw: string): { subject: string; body: 
 
   return {
     subject,
-    body: rest.join("\n").trim(),
+    // Drop blank lines around the body, but keep its first line's indentation (indented code).
+    body: rest
+      .join("\n")
+      .replace(/^(?:[ \t]*\n)+/, "")
+      .trimEnd(),
   };
 }
 
@@ -920,6 +924,7 @@ export const findOpenPr = Effect.fn("findOpenPr")(function* (
   >,
   readRemoteUrl: BranchHeadLookups["readRemoteUrl"],
   ownerHeadSelector?: string,
+  baseBranch?: string,
 ) {
   const provider = yield* branchChangeRequestProvider(cwd, headContext.remoteName, readRemoteUrl);
   const probe = headBranchProbe(provider, headContext.headSelectors, "open", ownerHeadSelector);
@@ -928,12 +933,15 @@ export const findOpenPr = Effect.fn("findOpenPr")(function* (
       cwd,
       headSelector,
       state: "open",
-      limit: probe.limit,
+      // Filtering by base happens after the host's limit, so one result can hide the match.
+      limit: baseBranch === undefined ? probe.limit : Math.max(probe.limit, 20),
     });
     const normalizedPullRequests = pullRequests.map(toPullRequestInfo);
 
-    const firstPullRequest = normalizedPullRequests.find((pullRequest) =>
-      matchesBranchHeadContext(pullRequest, headContext),
+    const firstPullRequest = normalizedPullRequests.find(
+      (pullRequest) =>
+        matchesBranchHeadContext(pullRequest, headContext) &&
+        (baseBranch === undefined || pullRequest.baseRefName === baseBranch),
     );
     if (firstPullRequest) {
       return {
@@ -954,6 +962,18 @@ export interface ChangeRequestVcsReads {
   readonly upstreamRef: string | null;
   /** Commits the remote does not have yet. Omit when the caller pushed just before. */
   readonly aheadCount?: number;
+  /**
+   * For a branch with no upstream, finds the remote branch that already holds its head (a
+   * restricted fetch refspec can leave a published branch untracked). Without it, such a
+   * branch counts as not pushed.
+   */
+  readonly verifyPublishedHead?: (
+    branch: string,
+    pushRemoteRef: { readonly remoteName: string; readonly upstreamRef: string } | undefined,
+  ) => Effect.Effect<
+    { readonly remoteName: string; readonly upstreamRef: string },
+    GitManagerError | GitCommandError
+  >;
   readonly readRangeContext: (
     cwd: string,
     baseRef: string,
@@ -1219,6 +1239,7 @@ export const requireHeadBranch = Effect.fn("GitManager.requireHeadBranch")(funct
   return yield* new GitManagerError({
     operation: "createPullRequest",
     cwd: input.cwd,
+    reason: "head-moved",
     detail: `${input.headBranch} is no longer checked out at ${input.cwd}. No pull request was opened. Try again.`,
   });
 });
@@ -1267,31 +1288,39 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     return yield* new GitManagerError({
       operation: "runPrStep",
       cwd,
+      reason: "detached-head",
       detail: "Cannot create a pull request from detached HEAD.",
     });
   }
-  if (!reads.hasUpstream) {
-    return yield* new GitManagerError({
-      operation: "runPrStep",
-      cwd,
-      detail: "Current branch has not been pushed. Push before creating a PR.",
-    });
-  }
+  // A restricted fetch refspec can leave a published branch without a local upstream.
+  // In that case Git's ahead count is relative to the base, so verify the actual PR head.
+  const headRef = reads.hasUpstream
+    ? input.pushRemoteRef
+    : reads.verifyPublishedHead
+      ? yield* reads.verifyPublishedHead(branch, input.pushRemoteRef)
+      : yield* new GitManagerError({
+          operation: "runPrStep",
+          cwd,
+          reason: "not-pushed",
+          detail: "Current branch has not been pushed. Push before creating a PR.",
+        });
 
   const headContext = yield* resolveBranchHeadContext(
     (configCwd, key) =>
       reads.readConfigValue(configCwd, key).pipe(Effect.orElseSucceed(() => null)),
     reads.executeGit,
     cwd,
-    // A configured push remote receives the commits while the branch keeps
-    // tracking its upstream, so the PR head is the push remote's branch.
-    input.pushRemoteRef
-      ? { branch, ...input.pushRemoteRef }
-      : { branch, upstreamRef: reads.upstreamRef },
+    // A separate push remote receives the commits while the branch keeps tracking its upstream.
+    headRef ? { branch, ...headRef } : { branch, upstreamRef: reads.upstreamRef },
   );
 
-  const existing = yield* findOpenPr(reads.providerCwd, headContext, (remoteCwd, remoteName) =>
-    readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+  // A head can have open PRs into several bases; only one into the requested base is this PR.
+  const existing = yield* findOpenPr(
+    reads.providerCwd,
+    headContext,
+    (remoteCwd, remoteName) => readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+    undefined,
+    input.requestedBase,
   );
   if (existing) {
     return {
@@ -1307,10 +1336,11 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
   // A PR opened from the remote branch would leave out commits not pushed yet. The ahead
   // count is against the upstream, which a push to a separate push remote leaves behind.
   const aheadCount = reads.aheadCount ?? 0;
-  if (!input.pushRemoteRef && aheadCount > 0) {
+  if (reads.hasUpstream && !input.pushRemoteRef && aheadCount > 0) {
     return yield* new GitManagerError({
       operation: "runPrStep",
       cwd,
+      reason: "unpushed-commits",
       detail: `The branch has ${aheadCount} unpushed commit${aheadCount === 1 ? "" : "s"}. Push before opening the PR.`,
     });
   }
@@ -1341,6 +1371,7 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
         new GitManagerError({
           operation: "runPrStep",
           cwd,
+          reason: "body-not-written",
           detail: "Failed to write pull request body temp file.",
           cause,
         }),
@@ -1373,8 +1404,12 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
 
   // The PR already exists at this point, so a failed lookup only loses its metadata.
-  const created = yield* findOpenPr(reads.providerCwd, headContext, (remoteCwd, remoteName) =>
-    readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+  const created = yield* findOpenPr(
+    reads.providerCwd,
+    headContext,
+    (remoteCwd, remoteName) => readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+    undefined,
+    baseBranch,
   ).pipe(
     Effect.catch((error) =>
       Effect.logWarning("GitManager.runPrStep lookup after create failed", {

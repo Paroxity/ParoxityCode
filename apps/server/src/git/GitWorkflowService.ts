@@ -37,7 +37,7 @@ import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
 /**
  * The workflow surface every VCS kind implements. `GitWorkflowService` routes by kind; the Git and
@@ -154,6 +154,14 @@ export class GitWorkflowService extends Context.Service<
     /** The repository root for a supported repository (Git, or colocated jj), else null. */
     readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
     readonly providerCwd: (cwd: string) => Effect.Effect<string, GitManagerServiceError>;
+    /** Pulls a clean default branch that is only behind; jj workspaces have none to pull. */
+    readonly autoPullDefaultBranch: (
+      cwd: string,
+      expectedBranch: string,
+    ) => Effect.Effect<
+      VcsPullResult | "checkout-changed" | "not-on-default-branch" | "working-tree-changes",
+      GitCommandError
+    >;
     readonly committedBase: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
     readonly listWorkspacePaths: (
       cwd: string,
@@ -232,18 +240,33 @@ function nonRepositoryListRefs(): VcsListRefsResult {
 const detectionDetail = (cause: VcsError, fallback: string) =>
   cause._tag === "VcsRepositoryDetectionError" ? cause.detail : fallback;
 
-/** @public */
-export const make = Effect.gen(function* () {
+type GitWorkflowManager = Pick<
+  GitManager.GitManager["Service"],
+  | "status"
+  | "localStatus"
+  | "remoteStatus"
+  | "invalidateLocalStatus"
+  | "invalidateRemoteStatus"
+  | "invalidateStatus"
+  | "resolvePullRequest"
+  | "preparePullRequestThread"
+  | "runStackedAction"
+  | "createWorktree"
+  | "updateWorktreeSubmodules"
+>;
+
+const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(function* (
+  gitManager: GitWorkflowManager,
+) {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
-  const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
     fileSystem.realPath(rootPath).pipe(
       Effect.orElseSucceed(() => rootPath),
-      Effect.flatMap((cwd) => withWorkspaceLease(cwd, effect)),
+      Effect.flatMap((cwd) => withGitCheckoutLease(cwd, effect)),
     );
 
   const jjWorkflow = yield* JjWorkflow.JjWorkflow;
@@ -665,10 +688,37 @@ export const make = Effect.gen(function* () {
     }),
     pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
       return route("GitWorkflowService.pullCurrentBranch", commandRouting, {
-        git: () => git.pullCurrentBranch(cwd),
+        git: (_input, handle) =>
+          withCheckoutLease(handle.repository.rootPath, git.pullCurrentBranch(cwd)),
         jj: () => withJjCheckoutLease(cwd, jjWorkflow.pullCurrentBranch(cwd)),
       })({ cwd });
     }),
+    autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(
+      function (cwd, expectedBranch) {
+        return route("GitWorkflowService.autoPullDefaultBranch", commandRouting, {
+          // A jj workspace has no checked-out branch to fast-forward.
+          jj: () => Effect.succeed("not-on-default-branch" as const),
+          git: (_input, handle) =>
+            withCheckoutLease(
+              handle.repository.rootPath,
+              Effect.gen(function* () {
+                const local = yield* git.statusDetailsLocal(cwd);
+                if (
+                  !local.isRepo ||
+                  local.branch !== expectedBranch ||
+                  !local.hasUpstream ||
+                  local.aheadCount > 0 ||
+                  local.behindCount <= 0
+                )
+                  return "checkout-changed" as const;
+                if (!local.isDefaultBranch) return "not-on-default-branch" as const;
+                if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
+                return yield* git.pullCurrentBranch(cwd);
+              }),
+            ),
+        })({ cwd });
+      },
+    ),
     runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
       return route("GitWorkflowService.runStackedAction", workflowRouting, {
         git: (actionInput: GitRunStackedActionInput, handle) =>
@@ -884,4 +934,35 @@ export const make = Effect.gen(function* () {
   });
 });
 
+/** @public */
+export const make = Effect.gen(function* () {
+  const gitManager = yield* GitManager.GitManager;
+  return yield* makeWithGitManager(gitManager);
+});
+
 export const layer = Layer.effect(GitWorkflowService, make);
+
+/**
+ * Git-only workflow layer backed directly by `GitVcsDriver` without requiring `GitManager`
+ * (pull-request / stacked-action operations fail if called).
+ */
+export const layerGitOnly = Layer.effect(
+  GitWorkflowService,
+  Effect.gen(function* () {
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const unsupported = (op: string) => Effect.die(`GitWorkflowService.layerGitOnly: ${op}`);
+    return yield* makeWithGitManager({
+      status: () => unsupported("status"),
+      localStatus: () => unsupported("localStatus"),
+      remoteStatus: () => unsupported("remoteStatus"),
+      invalidateLocalStatus: () => Effect.void,
+      invalidateRemoteStatus: () => Effect.void,
+      invalidateStatus: () => Effect.void,
+      resolvePullRequest: () => unsupported("resolvePullRequest"),
+      preparePullRequestThread: () => unsupported("preparePullRequestThread"),
+      runStackedAction: () => unsupported("runStackedAction"),
+      createWorktree: (input, options) => git.createWorktree(input, options),
+      updateWorktreeSubmodules: (input) => git.updateWorktreeSubmodules(input.worktreePath),
+    });
+  }),
+);

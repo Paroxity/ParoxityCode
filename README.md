@@ -31,6 +31,8 @@ Paroxity Code runs the coding agents on your machine—Claude Code, Codex, OpenC
 
 Download the latest `.dmg` from [Releases](https://github.com/Paroxity/ParoxityCode/releases) and drag **Paroxity Code (Beta).app** into **Applications**. Subsequent updates download automatically from this repository.
 
+If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+
 ### Command line
 
 Installs the `t3` CLI from `Paroxity/ParoxityCode` releases (Linux x64/arm64 and macOS arm64):

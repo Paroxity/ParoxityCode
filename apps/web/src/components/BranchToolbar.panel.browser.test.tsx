@@ -340,7 +340,12 @@ it("refuses retained scope dispatch when an already-open Changes panel becomes u
     threadId: ThreadId.make("thread"),
   };
   await using screen = await renderUi(
-    <DiffPanel composerDraftTarget={threadRef} workspaceMutationId={null} visible />,
+    <DiffPanel
+      threadRef={threadRef}
+      composerDraftTarget={threadRef}
+      workspaceMutationId={null}
+      visible
+    />,
   );
   await expect
     .element(page.getByRole("button", { name: "Diff scope: Changes", exact: true }))
@@ -352,13 +357,19 @@ it("refuses retained scope dispatch when an already-open Changes panel becomes u
   state.unsupportedReason = "Checkout is unavailable.";
   state.previewQuery.mockClear();
   await screen.rerender(
-    <DiffPanel composerDraftTarget={threadRef} workspaceMutationId={null} visible />,
+    <DiffPanel
+      threadRef={threadRef}
+      composerDraftTarget={threadRef}
+      workspaceMutationId={null}
+      visible
+    />,
   );
   await expect.element(page.getByRole("alert")).toHaveTextContent("Checkout is unavailable.");
   expect(state.previewQuery).not.toHaveBeenCalled();
   await act(async () => selectScope("unstaged"));
-  expect(
-    selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, threadRef),
-  ).toEqual({ kind: "branch", baseRef: null });
+  expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), threadRef)).toEqual({
+    kind: "branch",
+    baseRef: null,
+  });
   expect(actionCommands()).toEqual([]);
 });
