@@ -846,6 +846,12 @@ describe("VcsStatusBroadcaster", () => {
                 remoteStatus = { ...remoteStatus, behindCount: 0 };
                 return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
               }),
+            autoPullDefaultBranch: () =>
+              Effect.sync(() => {
+                pullCalls++;
+                remoteStatus = { ...remoteStatus, behindCount: 0 };
+                return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
+              }),
           }),
         ),
       );

@@ -833,7 +833,12 @@ export const make = Effect.gen(function* () {
       concurrency: "unbounded",
     })).some(Boolean);
     if (!enabled) return null;
-    if ((yield* detectStatusRepository(cwd))?.kind === "jj") return null;
+    // jj has no checked-out branch to fast-forward; the cached local read already names the kind.
+    if (
+      (yield* getCachedStatus(cwd))?.local?.value.vcs?.kind === "jj" ||
+      (yield* detectStatusRepository(cwd))?.kind === "jj"
+    )
+      return null;
 
     const expectedBranch = remoteRead.branch;
     return yield* Effect.gen(function* () {
