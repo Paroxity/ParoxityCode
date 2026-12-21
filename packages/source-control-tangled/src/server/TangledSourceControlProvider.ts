@@ -49,9 +49,16 @@ const PUSH_FOLLOW_LIMIT = Duration.seconds(45);
  * reached directly, by repo DID, because its SSH is often closed to everyone but its owner.
  */
 export function repositoryGitUrls(
-  repository: Pick<TangledApi.TangledRepository, "knot" | "repoDid">,
+  repository: Pick<TangledApi.TangledRepository, "knot" | "repoDid" | "isPrivate">,
   path: string,
 ) {
+  if (repository.isPrivate) {
+    const sshHost = repository.knot === DEFAULT_KNOT ? TANGLED_WEB_HOST : repository.knot;
+    return {
+      url: `https://${repository.knot}/${repository.repoDid}`,
+      sshUrl: `git@${sshHost}:${repository.repoDid}`,
+    };
+  }
   return isTangledHost(repository.knot)
     ? { url: `https://${TANGLED_WEB_HOST}/${path}`, sshUrl: `git@${TANGLED_WEB_HOST}:${path}` }
     : {
@@ -377,17 +384,11 @@ export const makeWithPushFollowers = Effect.gen(function* () {
     );
   });
 
-  /**
-   * A new repository is minted by a knot and claimed by a declaration on the owner's PDS.
-   * The declaration is looked for first so a name clash never
-   * mints a repository at all.
-   */
   const createRepository: SourceControlProvider.SourceControlProvider["Service"]["createRepository"] =
     Effect.fn("TangledSourceControlProvider.createRepository")(function* (input) {
       const operation = "createRepository";
       const refuse = (detail: string) => error(operation, input.cwd, detail);
-      if (input.visibility !== "public")
-        return yield* refuse("Tangled repositories are public. Create a public one instead.");
+      const isPrivate = input.visibility === "private";
       const viewer = Option.getOrNull(yield* auth.viewer);
       if (viewer === null) return yield* refuse(SIGN_IN_HINT);
       const configured = yield* host.settings.get.pipe(
@@ -416,58 +417,94 @@ export const makeWithPushFollowers = Effect.gen(function* () {
         );
       const failed = fromApi(operation, input.cwd);
       const slot = { collection: TangledApi.COLLECTION.declaration, rkey: name.toLowerCase() };
-      if (Option.isSome(yield* auth.getRecord(slot).pipe(Effect.mapError(failed))))
+      const session = yield* auth.readSession;
+      if (isPrivate && session === null)
+        return yield* refuse(
+          "Sign out of Tangled and sign in again to grant private repository access.",
+        );
+      const claimed = isPrivate
+        ? yield* api.resolveRepository({ kind: "named", owner: viewer.handle, name }).pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (cause) => cause.error === "RecordNotFound",
+              () => Effect.succeed(false),
+            ),
+            Effect.mapError(failed),
+          )
+        : Option.isSome(yield* auth.getRecord(slot).pipe(Effect.mapError(failed)));
+      const privateClaim =
+        claimed || session === null
+          ? null
+          : yield* api
+              .privateDeclaration(slot.rkey)
+              .pipe(
+                Effect.catch((cause) =>
+                  isPrivate ? Effect.fail(failed(cause)) : Effect.succeed(null),
+                ),
+              );
+      if (claimed || privateClaim !== null)
         return yield* refuse(`You already have a Tangled repository named ${name}.`);
       const createdAt = DateTime.formatIso(yield* DateTime.now);
       const repoDid = yield* api
-        .createRepo({ knot, name, createdAt })
+        .createRepo({ knot, name, createdAt, isPrivate })
         .pipe(Effect.mapError(failed));
-      yield* auth
-        .createRecord({
-          ...slot,
-          record: { $type: TangledApi.COLLECTION.declaration, repo: repoDid, createdAt },
-        })
-        .pipe(
-          // A failed claim may still have landed, so the slot decides whether to undo the mint.
-          Effect.catch((cause) =>
-            auth.getRecord(slot).pipe(
-              Effect.flatMap(
-                Option.match({
-                  onSome: () => Effect.void,
-                  onNone: () =>
-                    api
-                      .deleteRepo({ knot, repoDid })
-                      .pipe(
-                        Effect.flatMap(() =>
-                          refuse(
-                            `Tangled did not claim the new repository for you: ${cause.detail}`,
-                          ),
-                        ),
+      const record = { $type: TangledApi.COLLECTION.declaration, repo: repoDid, createdAt };
+      const claim = isPrivate
+        ? api.claimPrivate(slot.rkey, record)
+        : auth.createRecord({ ...slot, record }).pipe(Effect.asVoid);
+      const checkClaim = isPrivate
+        ? api.privateDeclaration(slot.rkey).pipe(Effect.map((did) => did === repoDid))
+        : auth.getRecord(slot).pipe(Effect.map(Option.isSome));
+      yield* claim.pipe(
+        // A failed claim may still have landed, so the slot decides whether to undo the mint.
+        Effect.catch((cause) =>
+          checkClaim.pipe(
+            Effect.flatMap((landed) =>
+              landed
+                ? Effect.void
+                : api
+                    .deleteRepo({ knot, repoDid })
+                    .pipe(
+                      Effect.flatMap(() =>
+                        refuse(`Tangled did not claim the new repository for you: ${cause.detail}`),
                       ),
-                }),
-              ),
-              Effect.catchIf(
-                (failure) => failure._tag !== "SourceControlProviderError",
-                () =>
-                  refuse(
-                    `${knot} made the repository as ${repoDid}, but it could not be claimed for you or removed again: ${cause.detail}`,
-                  ),
-              ),
+                    ),
+            ),
+            Effect.catchIf(
+              (failure) => failure._tag !== "SourceControlProviderError",
+              () =>
+                refuse(
+                  `${knot} made the repository as ${repoDid}, but it could not be claimed for you or removed again: ${cause.detail}`,
+                ),
             ),
           ),
-        );
+        ),
+      );
       // The first push reads the repository through Tangled's index, which learns of it shortly.
-      yield* api
+      if (isPrivate) yield* api.refreshLease(knot, repoDid).pipe(Effect.mapError(failed));
+      const indexed = yield* api
         .resolveRepository({ kind: "repo-did", repoDid })
         .pipe(
           Effect.retry(Schedule.spaced(Duration.seconds(1))),
-          Effect.timeoutOption(Duration.seconds(10)),
-          Effect.ignore,
+          Effect.timeoutOption(Duration.seconds(isPrivate ? 75 : 10)),
+          Effect.mapError(failed),
+        );
+      if (
+        isPrivate &&
+        (Option.isNone(indexed) ||
+          !indexed.value.isPrivate ||
+          indexed.value.repoDid !== repoDid ||
+          indexed.value.knot !== knot ||
+          indexed.value.ownerDid !== viewer.did ||
+          indexed.value.name !== name)
+      )
+        return yield* refuse(
+          `Could not verify private visibility for ${repoDid} on ${knot}. Nothing was pushed. Check the repository on Tangled before retrying.`,
         );
       // Remotes name the repo DID, so they outlive renames of the repository or its owner.
       return {
         nameWithOwner: `${viewer.handle}/${name}`,
-        ...repositoryGitUrls({ knot, repoDid }, repoDid),
+        ...repositoryGitUrls({ knot, repoDid, isPrivate }, repoDid),
       };
     });
 

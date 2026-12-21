@@ -200,7 +200,7 @@ export const definition = defineSourceControl({
     appName: "T3 Code",
     hosts: [TANGLED_WEB_HOST],
     summary:
-      "Lets the server open pull requests, submit rounds, merge and comment as you. Reading needs no sign-in.",
+      "Lets the server open pull requests, submit rounds, merge and comment as you. Sign in to read private repositories.",
     account: { label: "Your handle", placeholder: "alice.bsky.social" },
   },
   changeRequest: {
@@ -214,7 +214,6 @@ export const definition = defineSourceControl({
   publishDescription: TANGLED_WEB_HOST,
   publishHost: () => TANGLED_WEB_HOST,
   newRepositoryOwner: (account) => (account ? { owner: account } : null),
-  publicRepositoriesOnly: true,
   // Pushing over HTTPS needs a credential helper minting tokens; SSH needs only a key.
   defaultCloneTransport: "ssh",
   sshKeysUrl: "https://tangled.org/settings/keys",
@@ -231,14 +230,19 @@ export const definition = defineSourceControl({
   parseCommitUrl,
   changeRequestUrlFromReferenceAutolink: () => null,
   changeRequestActions: new Set(["close", "reopen", "merge", "resubmit"] as const),
-  checkoutCommand: ({ number, headSha, headRepositoryNameWithOwner: repo }) =>
-    repo &&
-    isDid(repo) &&
-    headSha &&
-    /^[a-f0-9]{40}$/iu.test(headSha) &&
-    Number.isSafeInteger(number)
-      ? `git fetch https://${TANGLED_WEB_HOST}/${repo} ${headSha} && git switch -c pr-${number} ${headSha}`
-      : null,
+  checkoutCommand: ({ number, headSha, headRepositoryNameWithOwner: repo }) => {
+    if (!repo || !headSha || !/^[a-f0-9]{40}$/iu.test(headSha) || !Number.isSafeInteger(number))
+      return null;
+    const [host, did, extra] = repo.split("/");
+    const remote = isDid(repo)
+      ? `https://${TANGLED_WEB_HOST}/${repo}`
+      : host && HANDLE.test(host) && did && isDid(did) && extra === undefined
+        ? `git@${host === "knot1.tangled.sh" ? TANGLED_WEB_HOST : host}:${did}`
+        : null;
+    return remote
+      ? `git fetch ${remote} ${headSha} && git switch -c pr-${number} ${headSha}`
+      : null;
+  },
   changeRequestCloseCommand: /\btangled\s+(?:pull|pr)\s+(?:merge|close)\b/u,
   changeRequestCreateCommand: /\btangled\s+(?:pull|pr)\s+create\b/u,
   authorProfileUrl: ({ login }) =>

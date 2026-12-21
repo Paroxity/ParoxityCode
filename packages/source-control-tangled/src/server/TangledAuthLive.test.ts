@@ -362,6 +362,7 @@ describe("TangledAuthLive session", () => {
     Effect.gen(function* () {
       const auth = yield* TangledAuth;
       expect(yield* auth.viewer).toEqual(Option.some({ did: DID, handle: "kaeden.codes" }));
+      expect(yield* auth.readSession).toMatch(/^did:plc:/u);
     }).pipe(Effect.provide(harness({ signIns: signedIn() }).layer)),
   );
 

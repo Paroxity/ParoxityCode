@@ -21,10 +21,15 @@ import { publicHttpsUrl, type HostGuard } from "./publicHost.ts";
  * the parts of the spec T3 needs and nothing else. https://atproto.com/specs/oauth
  */
 
-/** Only what T3 writes; it must match the relay's client metadata in `infra/tangled-oauth`. */
+/** Tangled permissions; it must match the relay's client metadata in `infra/tangled-oauth`. */
 export const SCOPE = [
   "atproto",
   "repo:org.tangled.repo.declaration",
+  "rpc:org.tangled.temp.viewer.createToken?aud=*",
+  "rpc:com.bad-example.pocket.getRecord?aud=did:web:tangled.org%23tangled_pocket",
+  "rpc:com.bad-example.pocket.putRecord?aud=did:web:tangled.org%23tangled_pocket",
+  "rpc:org.tangled.space.refreshLease?aud=*",
+  "rpc:com.atproto.repo.getRecord?aud=*",
   "rpc:com.atproto.repo.createRecord?aud=*",
   "rpc:com.atproto.repo.putRecord?aud=*",
   "rpc:com.atproto.repo.deleteRecord?aud=*",

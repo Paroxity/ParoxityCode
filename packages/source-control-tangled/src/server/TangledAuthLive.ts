@@ -553,6 +553,15 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
 
   return TangledAuth.of({
     viewer,
+    readSession: stored.pipe(
+      Effect.map(({ session }) => {
+        if (Option.isNone(session)) return null;
+        const { did, dpopKey, scope } = session.value;
+        return scope.split(" ").includes("rpc:org.tangled.temp.viewer.createToken?aud=*")
+          ? `${did}:${dpopKey.x}`
+          : null;
+      }),
+    ),
     serviceAuth,
     getRecord,
     createRecord,

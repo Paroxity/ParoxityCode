@@ -48,6 +48,11 @@ export const NSID = {
   submitPatch: "org.tangled.review.submitPatch",
   mergeCommit: "sh.tangled.git.mergeCommit",
   receivePack: "org.tangled.git.receivePack",
+  describeKnot: "org.tangled.knot.describeKnot",
+  viewerToken: "org.tangled.temp.viewer.createToken",
+  pocketGet: "com.bad-example.pocket.getRecord",
+  pocketPut: "com.bad-example.pocket.putRecord",
+  refreshLease: "org.tangled.space.refreshLease",
   createRepo: "org.tangled.repo.createRepo",
   deleteRepo: "org.tangled.repo.deleteRepo",
 } as const;
@@ -61,6 +66,7 @@ export const COLLECTION = {
 
 /** Tangled's index, which also resolves identities. */
 export const BOBBIN = "https://api.tangled.org";
+const POCKET = "did:web:tangled.org#tangled_pocket";
 const BOBBIN_HOST = new URL(BOBBIN).host;
 const TIMEOUT = Duration.seconds(30);
 const NO_REDIRECT: RequestInit = { redirect: "manual" };
@@ -111,6 +117,7 @@ const Manifest = Schema.Struct({
   knot: Schema.optional(Schema.NullOr(Schema.String)),
   defaultBranch: Schema.optional(Schema.NullOr(Schema.String)),
   value: Schema.Struct({
+    visibility: Schema.optional(Schema.String),
     declaration: Schema.Struct({ name: Schema.String, owner: Schema.String }),
     spindle: Schema.optional(Schema.NullOr(Schema.String)),
   }),
@@ -250,6 +257,7 @@ const XrpcProblem = Schema.Struct({
 });
 
 export interface TangledRepository {
+  readonly isPrivate: boolean;
   readonly repoDid: string;
   readonly ownerDid: string;
   /** Null when the owner's handle does not resolve, so the repository has no web path. */
@@ -483,10 +491,17 @@ export class TangledApi extends Context.Service<
     >;
     /** Asks `knot` to host a new repository and mint its DID; the owner still has to claim it. */
     readonly createRepo: (input: {
+      readonly isPrivate: boolean;
       readonly knot: string;
       readonly name: string;
       readonly createdAt: string;
     }) => Effect.Effect<string, TangledError>;
+    readonly privateDeclaration: (rkey: string) => Effect.Effect<string | null, TangledError>;
+    readonly claimPrivate: (
+      rkey: string,
+      record: Record<string, unknown>,
+    ) => Effect.Effect<void, TangledError>;
+    readonly refreshLease: (knot: string, repoDid: string) => Effect.Effect<void, TangledError>;
     readonly deleteRepo: (input: {
       readonly knot: string;
       readonly repoDid: string;
@@ -521,6 +536,9 @@ const query = (params: QueryParams) => {
   return search.toString();
 };
 
+const decodeViewer = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ token: Schema.NonEmptyString })),
+);
 const decodeProblem = Schema.decodeUnknownOption(Schema.fromJsonString(XrpcProblem));
 const decodeReceipt = Schema.decodeOption(Schema.fromJsonString(Receipt));
 const decodeCreatedRepo = Schema.decodeOption(Schema.fromJsonString(CreatedRepo));
@@ -580,6 +598,7 @@ export const make = Effect.gen(function* () {
     readonly operation: string;
     readonly url: string;
     readonly method?: "GET" | "POST";
+    readonly viewerToken?: string;
     readonly token?: string;
     readonly body?: unknown;
   }) {
@@ -611,13 +630,15 @@ export const make = Effect.gen(function* () {
     let request = HttpClientRequest.make(input.method ?? "GET")(input.url).pipe(
       HttpClientRequest.setHeaders({ "user-agent": "t3code" }),
     );
+    if (input.viewerToken !== undefined && new URL(input.url).origin === BOBBIN)
+      request = HttpClientRequest.setHeader(request, "x-tangled-viewer", input.viewerToken);
     if (input.token !== undefined) request = HttpClientRequest.bearerToken(request, input.token);
     if (input.body !== undefined) request = HttpClientRequest.bodyJsonUnsafe(request, input.body);
     const response = yield* httpClient.execute(request).pipe(
       // Query strings carry branch names and DIDs.
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       // fetch would carry a bearer token to any redirect target.
-      input.token === undefined
+      input.token === undefined && input.viewerToken === undefined
         ? (effect) => effect
         : Effect.provideService(FetchHttpClient.RequestInit, NO_REDIRECT),
       Effect.flatMap((response) =>
@@ -641,13 +662,47 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const viewers = yield* cached(
+    Effect.fn("TangledApi.viewerToken")(function* (session: string) {
+      const token = yield* auth.serviceAuth({
+        aud: serviceDid(BOBBIN_HOST),
+        lxm: NSID.viewerToken,
+      });
+      const text = yield* send({
+        operation: NSID.viewerToken,
+        url: `${BOBBIN}/xrpc/${NSID.viewerToken}`,
+        method: "POST",
+        token,
+      });
+      const viewer = yield* decodeViewer(text);
+      return (yield* auth.readSession) === session ? viewer.token : undefined;
+    }),
+    Duration.minutes(5),
+    1,
+  );
+
+  const indexRead = Effect.fn("TangledApi.indexRead")(function* (operation: string, url: string) {
+    const session = operation === NSID.resolveIdentity ? null : yield* auth.readSession;
+    const viewerToken =
+      session === null
+        ? undefined
+        : yield* Cache.get(viewers, session).pipe(Effect.orElseSucceed(() => undefined));
+    return yield* send({ operation, url, ...(viewerToken ? { viewerToken } : {}) });
+  });
+
   const read = <S extends Schema.Codec<unknown, unknown, never, never>>(
     nsid: string,
     params: QueryParams,
     schema: S,
     service = BOBBIN,
-  ) =>
-    send({ operation: nsid, url: `${service}/xrpc/${nsid}?${query(params)}` }).pipe(
+    token?: string,
+  ) => {
+    const url = `${service}/xrpc/${nsid}?${query(params)}`;
+    return (
+      service === BOBBIN && !token
+        ? indexRead(nsid, url)
+        : send({ operation: nsid, url, ...(token ? { token } : {}) })
+    ).pipe(
       Effect.flatMap((text) =>
         Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
           Effect.mapError(
@@ -663,6 +718,7 @@ export const make = Effect.gen(function* () {
         ),
       ),
     );
+  };
 
   /** Every item of a paged listing, up to `MAX_LISTED`. */
   const readAll = <S extends Schema.Codec<unknown, unknown, never, never>>(
@@ -716,6 +772,7 @@ export const make = Effect.gen(function* () {
       });
     return {
       repoDid,
+      isPrivate: manifest.value.visibility === "private",
       ownerDid: owner.did,
       ownerHandle: owner.handle,
       name: manifest.value.declaration.name,
@@ -731,85 +788,93 @@ export const make = Effect.gen(function* () {
       ? { kind: "repo-did", repoDid: reference.repoDid }
       : { kind: "named", owner: reference.owner.toLowerCase(), name: reference.name.toLowerCase() };
 
-  const repositories: Cache.Cache<TangledRepositoryRef, TangledRepository, TangledApiError> =
-    yield* cached(
-      (reference: TangledRepositoryRef) =>
-        reference.kind === "repo-did"
-          ? read(NSID.getRepoByRepoDid, { repoDid: reference.repoDid }, Manifest).pipe(
-              Effect.flatMap(toRepository),
-            )
-          : resolveIdentity(reference.owner).pipe(
-              Effect.flatMap((owner) =>
-                read(NSID.getRepoByName, { owner: owner.did, name: reference.name }, Manifest),
-              ),
-              Effect.flatMap(toRepository),
-              Effect.tap((repository) =>
-                Cache.set(
-                  repositories,
-                  { kind: "repo-did", repoDid: repository.repoDid },
-                  repository,
+  const sessions = yield* Cache.make({
+    capacity: 1,
+    lookup: Effect.fn("TangledApi.readCaches")(function* (_session: string | null) {
+      const repositories: Cache.Cache<TangledRepositoryRef, TangledRepository, TangledApiError> =
+        yield* cached(
+          (reference: TangledRepositoryRef) =>
+            reference.kind === "repo-did"
+              ? read(NSID.getRepoByRepoDid, { repoDid: reference.repoDid }, Manifest).pipe(
+                  Effect.flatMap(toRepository),
+                )
+              : resolveIdentity(reference.owner).pipe(
+                  Effect.flatMap((owner) =>
+                    read(NSID.getRepoByName, { owner: owner.did, name: reference.name }, Manifest),
+                  ),
+                  Effect.flatMap(toRepository),
+                  Effect.tap((repository) =>
+                    Cache.set(
+                      repositories,
+                      { kind: "repo-did", repoDid: repository.repoDid },
+                      repository,
+                    ),
+                  ),
                 ),
-              ),
+          REPOSITORY_TTL,
+        );
+
+      const maintainers = yield* cached(
+        (repository: { readonly repoDid: string; readonly ownerDid: string }) =>
+          read(
+            NSID.listCollaborators,
+            { subject: repository.repoDid, limit: MAX_LISTED },
+            Collaborators,
+          ).pipe(
+            Effect.map(
+              (page): ReadonlySet<string> =>
+                new Set([repository.ownerDid, ...page.items.map((item) => item.subject)]),
             ),
-      REPOSITORY_TTL,
-    );
+          ),
+        REPOSITORY_TTL,
+      );
 
-  const maintainers = yield* cached(
-    (repository: { readonly repoDid: string; readonly ownerDid: string }) =>
-      read(
-        NSID.listCollaborators,
-        { subject: repository.repoDid, limit: MAX_LISTED },
-        Collaborators,
-      ).pipe(
-        Effect.map(
-          (page): ReadonlySet<string> =>
-            new Set([repository.ownerDid, ...page.items.map((item) => item.subject)]),
-        ),
-      ),
-    REPOSITORY_TTL,
-  );
+      const tickets = yield* cached(
+        (uri: string) =>
+          read(NSID.getTicketView, { uri }, TicketView).pipe(
+            Effect.map((view) => ({
+              ...toTicket({ ...view, authorDid: view.author.did }, view),
+              authorHandle: view.author.handle,
+            })),
+          ),
+        TICKET_TTL,
+      );
 
-  const tickets = yield* cached(
-    (uri: string) =>
-      read(NSID.getTicketView, { uri }, TicketView).pipe(
-        Effect.map((view) => ({
-          ...toTicket({ ...view, authorDid: view.author.did }, view),
-          authorHandle: view.author.handle,
-        })),
-      ),
-    TICKET_TTL,
-  );
+      const rounds = yield* cached(
+        Effect.fn("TangledApi.readRounds")(function* (uri: string) {
+          const repoDid = repoDidOfUri(uri);
+          const patches = yield* readAll(NSID.listPatches, { ticket: uri, order: "asc" }, Patch);
+          return patches.map((patch, index): TangledRound => ({
+            round: index + 1,
+            uri: patch.uri,
+            cid: patch.cid,
+            baseOid: patch.value.base.oid,
+            headOid: patch.value.head.oid,
+            sourceRepoDid: patch.value.source?.repo || repoDid,
+            sourceBranch: patch.value.source?.branch ?? null,
+            createdAt: patch.value.createdAt,
+          }));
+        }),
+        ROUNDS_TTL,
+      );
 
-  const rounds = yield* cached(
-    Effect.fn("TangledApi.readRounds")(function* (uri: string) {
-      const repoDid = repoDidOfUri(uri);
-      const patches = yield* readAll(NSID.listPatches, { ticket: uri, order: "asc" }, Patch);
-      return patches.map((patch, index): TangledRound => ({
-        round: index + 1,
-        uri: patch.uri,
-        cid: patch.cid,
-        baseOid: patch.value.base.oid,
-        headOid: patch.value.head.oid,
-        sourceRepoDid: patch.value.source?.repo || repoDid,
-        sourceBranch: patch.value.source?.branch ?? null,
-        createdAt: patch.value.createdAt,
-      }));
+      const diffs = yield* cached(
+        (params: QueryParams) =>
+          read(NSID.getDiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
+        DIFF_TTL,
+        DIFF_CAPACITY,
+      );
+      const interdiffs = yield* cached(
+        (params: QueryParams) =>
+          read(NSID.getInterdiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
+        DIFF_TTL,
+        DIFF_CAPACITY,
+      );
+
+      return { repositories, maintainers, tickets, rounds, diffs, interdiffs };
     }),
-    ROUNDS_TTL,
-  );
-
-  const diffs = yield* cached(
-    (params: QueryParams) =>
-      read(NSID.getDiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
-    DIFF_TTL,
-    DIFF_CAPACITY,
-  );
-  const interdiffs = yield* cached(
-    (params: QueryParams) =>
-      read(NSID.getInterdiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
-    DIFF_TTL,
-    DIFF_CAPACITY,
-  );
+  });
+  const reads = auth.readSession.pipe(Effect.flatMap((session) => Cache.get(sessions, session)));
 
   const authorizedCall = Effect.fn("TangledApi.authorizedCall")(function* (input: TangledWrite) {
     // Record writes and patches are the repository's own; merges push to its knot.
@@ -850,12 +915,67 @@ export const make = Effect.gen(function* () {
 
   return TangledApi.of({
     resolveIdentity,
+    privateDeclaration: Effect.fn("TangledApi.privateDeclaration")(function* (rkey) {
+      const token = yield* auth.serviceAuth({ aud: POCKET, lxm: NSID.pocketGet });
+      return yield* read(
+        NSID.pocketGet,
+        { collection: COLLECTION.declaration, rkey },
+        Schema.Struct({ value: Schema.Struct({ repo: Schema.String }) }),
+        BOBBIN,
+        token,
+      ).pipe(
+        Effect.map((result) => result.value.repo),
+        Effect.catchIf(
+          (error) => error.error === "RecordNotFound" || error.error === "NotFound",
+          () => Effect.succeed(null),
+        ),
+      );
+    }),
+    claimPrivate: Effect.fn("TangledApi.claimPrivate")(function* (rkey, record) {
+      const token = yield* auth.serviceAuth({ aud: POCKET, lxm: NSID.pocketPut });
+      yield* send({
+        operation: NSID.pocketPut,
+        url: `${BOBBIN}/xrpc/${NSID.pocketPut}`,
+        method: "POST",
+        token,
+        body: { collection: COLLECTION.declaration, rkey, record },
+      });
+    }),
+    refreshLease: Effect.fn("TangledApi.refreshLease")(function* (knot, repoDid) {
+      const token = yield* auth.serviceAuth({ aud: repoDid, lxm: NSID.refreshLease });
+      yield* send({
+        operation: NSID.refreshLease,
+        url: `https://${knot}/xrpc/${NSID.refreshLease}`,
+        method: "POST",
+        token,
+        body: { repo: repoDid },
+      });
+    }),
     createRepo: Effect.fn("TangledApi.createRepo")(function* (input) {
+      if (input.isPrivate) {
+        const knot = yield* read(
+          NSID.describeKnot,
+          {},
+          Schema.Struct({ capabilities: Schema.Array(Schema.String) }),
+          `https://${input.knot}`,
+        );
+        if (!knot.capabilities.includes("knot-private-repos"))
+          return yield* new TangledApiError({
+            operation: NSID.describeKnot,
+            status: null,
+            reason: "failed",
+            detail: `${input.knot} does not support private repositories. Update the knot or choose another.`,
+          });
+      }
       const { text } = yield* authorizedCall({
         service: "knot-host",
         knot: input.knot,
         nsid: NSID.createRepo,
-        body: { name: input.name, createdAt: input.createdAt },
+        body: {
+          name: input.name,
+          createdAt: input.createdAt,
+          ...(input.isPrivate ? { private: true } : {}),
+        },
       });
       const created = Option.filter(decodeCreatedRepo(text), (repo) => isDid(repo.did));
       if (Option.isNone(created))
@@ -875,15 +995,18 @@ export const make = Effect.gen(function* () {
         body: { repo: input.repoDid },
       });
     }),
-    listMaintainers: Effect.fn("TangledApi.listMaintainers")((repository) =>
-      Cache.get(maintainers, { repoDid: repository.repoDid, ownerDid: repository.ownerDid }),
-    ),
-    resolveRepository: Effect.fn("TangledApi.resolveRepository")((reference) =>
-      Cache.get(repositories, normalize(reference)),
-    ),
-    cachedRepository: Effect.fn("TangledApi.cachedRepository")((reference) =>
-      Cache.getSuccess(repositories, normalize(reference)),
-    ),
+    listMaintainers: Effect.fn("TangledApi.listMaintainers")(function* (repository) {
+      return yield* Cache.get((yield* reads).maintainers, {
+        repoDid: repository.repoDid,
+        ownerDid: repository.ownerDid,
+      });
+    }),
+    resolveRepository: Effect.fn("TangledApi.resolveRepository")(function* (reference) {
+      return yield* Cache.get((yield* reads).repositories, normalize(reference));
+    }),
+    cachedRepository: Effect.fn("TangledApi.cachedRepository")(function* (reference) {
+      return yield* Cache.getSuccess((yield* reads).repositories, normalize(reference));
+    }),
     listPulls: Effect.fn("TangledApi.listPulls")(function* (input) {
       const page = yield* read(
         NSID.listPulls,
@@ -900,11 +1023,14 @@ export const make = Effect.gen(function* () {
         cursor: page.items.length === 0 ? null : (page.cursor ?? null),
       };
     }),
-    getTicket: Effect.fn("TangledApi.getTicket")((input) =>
-      Cache.get(tickets, ticketUri(input.repoDid, input.rkey)),
-    ),
-    listRounds: Effect.fn("TangledApi.listRounds")((uri) => Cache.get(rounds, uri)),
+    getTicket: Effect.fn("TangledApi.getTicket")(function* (input) {
+      return yield* Cache.get((yield* reads).tickets, ticketUri(input.repoDid, input.rkey));
+    }),
+    listRounds: Effect.fn("TangledApi.listRounds")(function* (uri) {
+      return yield* Cache.get((yield* reads).rounds, uri);
+    }),
     forgetReads: Effect.fn("TangledApi.forgetReads")(function* (uri) {
+      const { rounds, tickets } = yield* reads;
       yield* forgetIn(rounds, uri);
       yield* forgetIn(tickets, uri);
     }),
@@ -944,27 +1070,27 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.map((result) => result.commits)),
     ),
     getBlob: Effect.fn("TangledApi.getBlob")((input) =>
-      send({
-        operation: NSID.getBlob,
-        url: `${BOBBIN}/xrpc/${NSID.getBlob}?${query({ repo: input.repoDid, ref: input.commit, path: input.path })}`,
-      }).pipe(Effect.map((text) => (text.length > MAX_BLOB_BYTES ? null : text))),
+      indexRead(
+        NSID.getBlob,
+        `${BOBBIN}/xrpc/${NSID.getBlob}?${query({ repo: input.repoDid, ref: input.commit, path: input.path })}`,
+      ).pipe(Effect.map((text) => (text.length > MAX_BLOB_BYTES ? null : text))),
     ),
-    getDiff: Effect.fn("TangledApi.getDiff")((input) =>
-      Cache.get(diffs, {
+    getDiff: Effect.fn("TangledApi.getDiff")(function* (input) {
+      return yield* Cache.get((yield* reads).diffs, {
         repos: [...new Set([input.baseRepoDid, input.headRepoDid])],
         base: input.baseCommit,
         head: input.headCommit,
-      }),
-    ),
-    getInterdiff: Effect.fn("TangledApi.getInterdiff")((input) =>
-      Cache.get(interdiffs, {
+      });
+    }),
+    getInterdiff: Effect.fn("TangledApi.getInterdiff")(function* (input) {
+      return yield* Cache.get((yield* reads).interdiffs, {
         repos: [...new Set([input.from.sourceRepoDid, input.to.sourceRepoDid])],
         oldBase: input.from.baseOid,
         oldHead: input.from.headOid,
         newBase: input.to.baseOid,
         newHead: input.to.headOid,
-      }),
-    ),
+      });
+    }),
     mergeCheck: Effect.fn("TangledApi.mergeCheck")((input) =>
       read(
         NSID.mergeCheck,
@@ -992,14 +1118,28 @@ export const make = Effect.gen(function* () {
             `https://${host}`,
           ).pipe(Effect.map((result) => result.pipelines));
     }),
-    getRecord: Effect.fn("TangledApi.getRecord")((input) =>
-      read(
+    getRecord: Effect.fn("TangledApi.getRecord")(function* (input) {
+      const token = input.repository.isPrivate
+        ? yield* auth.serviceAuth({ aud: input.repository.repoDid, lxm: NSID.getRecord }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new TangledApiError({
+                  operation: NSID.getRecord,
+                  status: null,
+                  reason: "unauthenticated",
+                  detail: cause.detail,
+                }),
+            ),
+          )
+        : undefined;
+      return yield* read(
         NSID.getRecord,
         { repo: input.repository.repoDid, collection: input.collection, rkey: input.rkey },
         RecordView,
         `https://${input.repository.knot}`,
-      ),
-    ),
+        token,
+      );
+    }),
     write: Effect.fn("TangledApi.write")((input) =>
       authorizedCall(input).pipe(
         Effect.map(({ text, receipt }) => (text.trim().length === 0 ? null : receipt)),

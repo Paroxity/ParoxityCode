@@ -153,6 +153,13 @@ describe("Tangled pull request URLs", () => {
     expect(definition.checkoutCommand({ ...input, headSha })).toBe(
       `git fetch https://tangled.org/${repo} ${headSha} && git switch -c pr-12 ${headSha}`,
     );
+    expect(
+      definition.checkoutCommand({
+        ...input,
+        headSha,
+        headRepositoryNameWithOwner: `knot.example.com/${repo}`,
+      }),
+    ).toBe(`git fetch git@knot.example.com:${repo} ${headSha} && git switch -c pr-12 ${headSha}`);
     expect(definition.checkoutCommand({ ...input, headSha: "main; exit" })).toBeNull();
   });
 

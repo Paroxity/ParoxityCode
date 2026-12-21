@@ -11,10 +11,15 @@ export interface Env {
   readonly ORIGIN: string;
 }
 
-/** What T3 writes; `SCOPE` in `packages/source-control-tangled` must ask for the same. */
+/** Tangled permissions; `SCOPE` in `packages/source-control-tangled` must ask for the same. */
 export const SCOPES = [
   "atproto",
   "repo:org.tangled.repo.declaration",
+  "rpc:org.tangled.temp.viewer.createToken?aud=*",
+  "rpc:com.bad-example.pocket.getRecord?aud=did:web:tangled.org%23tangled_pocket",
+  "rpc:com.bad-example.pocket.putRecord?aud=did:web:tangled.org%23tangled_pocket",
+  "rpc:org.tangled.space.refreshLease?aud=*",
+  "rpc:com.atproto.repo.getRecord?aud=*",
   "rpc:com.atproto.repo.createRecord?aud=*",
   "rpc:com.atproto.repo.putRecord?aud=*",
   "rpc:com.atproto.repo.deleteRecord?aud=*",

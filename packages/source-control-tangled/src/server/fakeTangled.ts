@@ -18,6 +18,7 @@ export interface RecordedRequest {
   readonly params: URLSearchParams;
   readonly body: Record<string, unknown> | undefined;
   readonly token: string | null;
+  readonly viewerToken: string | null;
 }
 
 export interface FakeAnswer {
@@ -36,7 +37,10 @@ export const KAEDEN: TangledViewer = {
 /** Tangled's XRPC hosts as one fake that records every call and the tokens minted for them. */
 export function fakeTangled(
   routes: Readonly<Record<string, FakeRoute>>,
-  options: { readonly viewer?: TangledViewer | null } = {},
+  options: {
+    readonly viewer?: TangledViewer | null;
+    readonly readSession?: () => string | null;
+  } = {},
 ) {
   const requests: Array<RecordedRequest> = [];
   const minted: Array<{ readonly aud: string; readonly lxm: string }> = [];
@@ -53,6 +57,7 @@ export function fakeTangled(
       nsid: url.pathname.replace(/^\/xrpc\//u, ""),
       params: url.searchParams,
       body,
+      viewerToken: request.headers["x-tangled-viewer"] ?? null,
       token: request.headers.authorization?.replace(/^Bearer /u, "") ?? null,
     };
     requests.push(recorded);
@@ -106,6 +111,7 @@ export function fakeTangled(
     TangledAuth,
     TangledAuth.of({
       viewer: Effect.succeed(Option.fromNullishOr(viewer)),
+      readSession: Effect.sync(options.readSession ?? (() => null)),
       serviceAuth: Effect.fn("FakeTangledAuth.serviceAuth")((input) =>
         Effect.sync(() => {
           minted.push(input);

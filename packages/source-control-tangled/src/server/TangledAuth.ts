@@ -22,8 +22,8 @@ export class TangledAuthError extends Schema.TaggedError<TangledAuthError>()("Ta
 }) {}
 
 /**
- * The server's Tangled sign-in: atproto OAuth through the relay in `infra/tangled-oauth`. Reads
- * need none of this. Writes to a repository are authorized by a short-lived service-auth token
+ * The server's Tangled sign-in: atproto OAuth through the relay in `infra/tangled-oauth`. Public reads
+ * need no sign-in. Writes to a repository are authorized by a short-lived service-auth token
  * minted here; the one record the viewer's own PDS holds, a repository's declaration, is written
  * here directly.
  */
@@ -31,6 +31,7 @@ export class TangledAuth extends Context.Service<
   TangledAuth,
   {
     readonly viewer: Effect.Effect<Option.Option<TangledViewer>>;
+    readonly readSession: Effect.Effect<string | null>;
     /**
      * A service-auth JWT from the viewer's PDS for one call: `aud` is the repo DID for record
      * writes and `submitPatch`, or a knot's `did:web` for `org.tangled.git.receivePack`.

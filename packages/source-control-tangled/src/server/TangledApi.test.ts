@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { fakeTangled } from "./fakeTangled.ts";
+import { fakeTangled, type RecordedRequest } from "./fakeTangled.ts";
 import { literalHostGuard } from "./publicHost.ts";
 import getDiff from "./fixtures/getDiff.json" with { type: "json" };
 import getRef from "./fixtures/getRef.json" with { type: "json" };
@@ -38,6 +38,7 @@ describe("TangledApi", () => {
         name: "core",
       });
       assert.deepStrictEqual(byName, {
+        isPrivate: false,
         repoDid: CORE,
         ownerDid: OWNER,
         ownerHandle: "tangled.org",
@@ -55,6 +56,37 @@ describe("TangledApi", () => {
       );
       assert.strictEqual(TangledApi.webUrl(byName), "https://tangled.org/tangled.org/core");
       assert.strictEqual(TangledApi.repositoryKey(byName), `tangled.org/${CORE}`);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect("drops private repository and diff reads when the viewer signs out", () => {
+    let session: string | null = "signed-in";
+    const fake = fakeTangled(
+      {
+        ...core,
+        "org.tangled.temp.viewer.createToken": { token: "viewer" },
+        "org.tangled.repo.getRepoByRepoDid": ({ viewerToken }: RecordedRequest) =>
+          viewerToken === "viewer" ? { body: getRepoByRepoDid } : undefined,
+        "org.tangled.temp.git.getDiff": ({ viewerToken }: RecordedRequest) =>
+          viewerToken === "viewer" ? { body: getDiff } : undefined,
+      },
+      { readSession: () => session },
+    );
+    return Effect.gen(function* () {
+      const api = yield* TangledApi.TangledApi;
+      const reference = { kind: "repo-did", repoDid: CORE } as const;
+      const diff = api.getDiff({
+        baseRepoDid: CORE,
+        headRepoDid: CORE,
+        baseCommit: "base",
+        headCommit: "head",
+      });
+      yield* api.resolveRepository(reference);
+      yield* diff;
+      assert.lengthOf(fake.calls("org.tangled.temp.viewer.createToken"), 1);
+      session = null;
+      assert.strictEqual((yield* api.resolveRepository(reference).pipe(Effect.flip)).status, 404);
+      assert.strictEqual((yield* diff.pipe(Effect.flip)).status, 404);
     }).pipe(Effect.provide(fake.layer));
   });
 

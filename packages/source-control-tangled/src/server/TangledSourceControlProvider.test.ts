@@ -105,6 +105,7 @@ const ticket = (rkey: string, author: string) => ({
 
 describe("repository git URLs", () => {
   const repository = (knot: string) => ({
+    isPrivate: false,
     repoDid: "did:plc:g6izqc7z7bqux3lukisdc7va",
     ownerDid: "did:plc:aszazhqi6awopjhatmhcvqsr",
     ownerHandle: "kaeden.codes",
@@ -575,12 +576,86 @@ describe("TangledSourceControlProvider", () => {
       }).pipe(Effect.provide(layerFor(fake)));
     });
 
-    it.effect("refuses a private repository before asking anyone", () => {
+    it.effect("requires renewed consent for private creation", () => {
       const fake = fakeTangled(createRoutes());
       return Effect.gen(function* () {
         const failure = yield* createRepository("private").pipe(Effect.flip);
-        assert.include(failure.detail, "public");
+        assert.include(failure.detail, "sign in again");
         assert.deepStrictEqual(fake.requests, []);
+      }).pipe(Effect.provide(layerFor(fake)));
+    });
+
+    const privateRoutes = {
+      ...createRoutes(),
+      "blue.microcosm.identity.resolveMiniDoc": KAEDEN,
+      "org.tangled.temp.viewer.createToken": { token: "viewer" },
+      "org.tangled.knot.describeKnot": { capabilities: ["knot-private-repos"] },
+      "com.bad-example.pocket.putRecord": {},
+      "org.tangled.space.refreshLease": { leases: [] },
+      "org.tangled.repo.getRepoByRepoDid": {
+        ...manifest("Demo"),
+        uri: `at://${NEW}/org.tangled.repo.manifest/self`,
+        value: { visibility: "private", declaration: { name: "Demo", owner: KAEDEN.did } },
+      },
+    };
+    it.effect(
+      "claims a private repository in Pocket, not the public PDS, before returning the private remote",
+      () => {
+        const fake = fakeTangled(privateRoutes, { readSession: () => KAEDEN.did });
+        return Effect.gen(function* () {
+          const urls = yield* createRepository("private");
+          assert.strictEqual(urls.url, `https://knot1.tangled.sh/${NEW}`);
+          assert.strictEqual(urls.sshUrl, `git@tangled.org:${NEW}`);
+          assert.isFalse(fake.requests.some((request) => request.host === FAKE_PDS));
+          assert.strictEqual(fake.calls("org.tangled.repo.createRepo")[0]?.body?.private, true);
+          assert.deepStrictEqual(fake.calls("com.bad-example.pocket.putRecord")[0]?.body, {
+            collection: "org.tangled.repo.declaration",
+            rkey: "demo",
+            record: {
+              $type: "org.tangled.repo.declaration",
+              repo: NEW,
+              createdAt: "1970-01-01T00:00:00.000Z",
+            },
+          });
+          assert.includeDeepMembers(fake.minted, [
+            { aud: "did:web:tangled.org#tangled_pocket", lxm: "com.bad-example.pocket.putRecord" },
+            { aud: NEW, lxm: "org.tangled.space.refreshLease" },
+          ]);
+          assert.deepStrictEqual(
+            fake.requests.filter((request) => request.viewerToken).map((request) => request.nsid),
+            ["org.tangled.repo.getRepoByName", "org.tangled.repo.getRepoByRepoDid"],
+          );
+        }).pipe(Effect.provide(layerFor(fake)));
+      },
+    );
+
+    it.effect("never asks an older knot to create a private repo", () => {
+      const fake = fakeTangled(
+        { ...privateRoutes, "org.tangled.knot.describeKnot": { capabilities: [] } },
+        { readSession: () => KAEDEN.did },
+      );
+      return Effect.gen(function* () {
+        const failure = yield* createRepository("private").pipe(Effect.flip);
+        assert.include(failure.detail, "does not support private");
+        assert.isEmpty(fake.calls("org.tangled.repo.createRepo"));
+      }).pipe(Effect.provide(layerFor(fake)));
+    });
+
+    it.effect("withholds push URLs when the index does not confirm privacy", () => {
+      const view = privateRoutes["org.tangled.repo.getRepoByRepoDid"];
+      const fake = fakeTangled(
+        {
+          ...privateRoutes,
+          "org.tangled.repo.getRepoByRepoDid": {
+            ...view,
+            value: { ...view.value, visibility: "public" },
+          },
+        },
+        { readSession: () => KAEDEN.did },
+      );
+      return Effect.gen(function* () {
+        const failure = yield* createRepository("private").pipe(Effect.flip);
+        assert.include(failure.detail, "Nothing was pushed");
       }).pipe(Effect.provide(layerFor(fake)));
     });
 

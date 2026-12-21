@@ -29,7 +29,8 @@ Open **Settings → Source control & issues**, expand **Tangled**, and sign in w
 - T3 Code knows a Tangled repository by its own identity, so renaming it or changing your handle keeps its project, threads and pull requests together.
 - Tangled keeps each submission of a pull request as a [round](#review-a-change-round-by-round), and a push alone does not make one. When T3 Code pushes a branch with your open pull request, it submits the new commits as the next round, so a stack of Jujutsu changes on one bookmark stays one pull request. If that fails, the push still stands and its notice says why. After pushing from elsewhere, choose **Resubmit** from the pull request's menu (its status menu on mobile).
 - Tangled merges by rebasing onto the target branch, the only merge method offered. It has no draft pull requests, requested reviewers, review approvals or line comments; comments apply to the whole pull request. Checks come from the repository's spindle; a run for a pull request from outside the repository waits until a collaborator approves it on Tangled.
-- Publishing a project to Tangled creates a public repository in your account on the default knot, `knot1.tangled.sh`. Tangled has no private repositories. To use another knot, create the repository on tangled.org, then add it by its URL.
+- New projects default to **Private**. To publish an existing project, choose **Private** or **Public**. If you signed in before private repositories were supported, sign out and back in on the server that hosts your project.
+- A private repository needs a knot that supports private repositories. If the server can’t verify that the repository is private, it stops before pushing. Check Tangled for an empty repository before retrying.
 
 ## Start, clone, or publish a project
 

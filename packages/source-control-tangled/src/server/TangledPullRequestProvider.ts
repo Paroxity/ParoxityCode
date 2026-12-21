@@ -552,50 +552,56 @@ export const make = Effect.gen(function* () {
     getChangeRequest: Effect.fn("TangledPullRequestProvider.getChangeRequest")(function* (input) {
       const operation = "getChangeRequest";
       const { repository, ticket, round } = yield* loadPull(operation, input);
-      const [author, checks, files, permissions, mergeability, commentedAt] = yield* Effect.all(
-        [
-          actor(ticket.authorDid),
-          checksFor(repository, round).pipe(Effect.orElseSucceed(() => [])),
-          api
-            .getDiff({
-              baseRepoDid: repository.repoDid,
-              baseCommit: round.baseOid,
-              headRepoDid: round.sourceRepoDid,
-              headCommit: round.headOid,
-            })
-            .pipe(Effect.option),
-          permissionsFor(repository, ticket, round),
-          ticket.state !== "open"
-            ? Effect.succeed("unknown" as const)
-            : api
-                .getRef({ repoDid: repository.repoDid, ref: `refs/heads/${ticket.targetBranch}` })
-                .pipe(
-                  Effect.flatMap((tip) =>
-                    tip === null
-                      ? Effect.succeed("unknown" as const)
-                      : api
-                          .mergeCheck({
-                            targetRepoDid: repository.repoDid,
-                            targetCommit: tip,
-                            sourceRepoDid: round.sourceRepoDid,
-                            sourceCommit: round.headOid,
-                          })
-                          .pipe(
-                            Effect.map((result) =>
-                              result.isConflicted
-                                ? ("conflicting" as const)
-                                : ("mergeable" as const),
+      const [author, checks, files, permissions, mergeability, commentedAt, source] =
+        yield* Effect.all(
+          [
+            actor(ticket.authorDid),
+            checksFor(repository, round).pipe(Effect.orElseSucceed(() => [])),
+            api
+              .getDiff({
+                baseRepoDid: repository.repoDid,
+                baseCommit: round.baseOid,
+                headRepoDid: round.sourceRepoDid,
+                headCommit: round.headOid,
+              })
+              .pipe(Effect.option),
+            permissionsFor(repository, ticket, round),
+            ticket.state !== "open"
+              ? Effect.succeed("unknown" as const)
+              : api
+                  .getRef({ repoDid: repository.repoDid, ref: `refs/heads/${ticket.targetBranch}` })
+                  .pipe(
+                    Effect.flatMap((tip) =>
+                      tip === null
+                        ? Effect.succeed("unknown" as const)
+                        : api
+                            .mergeCheck({
+                              targetRepoDid: repository.repoDid,
+                              targetCommit: tip,
+                              sourceRepoDid: round.sourceRepoDid,
+                              sourceCommit: round.headOid,
+                            })
+                            .pipe(
+                              Effect.map((result) =>
+                                result.isConflicted
+                                  ? ("conflicting" as const)
+                                  : ("mergeable" as const),
+                              ),
                             ),
-                          ),
+                    ),
+                    Effect.orElseSucceed(() => "unknown" as const),
                   ),
-                  Effect.orElseSucceed(() => "unknown" as const),
-                ),
-          // A ticket's record never moves for a comment, yet clients reread activity only when
-          // `updatedAt` does. Tangled lists comments newest first, so one page of one finds it.
-          api.latestCommentAt(ticket.uri).pipe(Effect.orElseSucceed(() => null)),
-        ],
-        { concurrency: "unbounded" },
-      );
+            // A ticket's record never moves for a comment, yet clients reread activity only when
+            // `updatedAt` does. Tangled lists comments newest first, so one page of one finds it.
+            api.latestCommentAt(ticket.uri).pipe(Effect.orElseSucceed(() => null)),
+            !repository.isPrivate || round.sourceRepoDid === repository.repoDid
+              ? Effect.succeed(repository)
+              : api
+                  .resolveRepository({ kind: "repo-did", repoDid: round.sourceRepoDid })
+                  .pipe(Effect.orElseSucceed(() => null)),
+          ],
+          { concurrency: "unbounded" },
+        );
       const stats = Option.getOrElse(files, () => []).map(TangledPatch.lineStats);
       const summary = toChangeRequest(repository, ticket, round, author, input.number);
       return {
@@ -607,7 +613,12 @@ export const make = Effect.gen(function* () {
         changedFiles: stats.length,
         checksState: checksStateOf(checks),
         headSha: round.headOid,
-        headRepositoryNameWithOwner: round.sourceRepoDid,
+        headRepositoryNameWithOwner:
+          source === null
+            ? null
+            : source.isPrivate
+              ? `${source.knot}/${round.sourceRepoDid}`
+              : round.sourceRepoDid,
         body: ticket.body,
         reviewers: [],
         checks,
