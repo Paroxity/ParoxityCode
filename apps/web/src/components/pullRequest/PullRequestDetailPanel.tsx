@@ -773,6 +773,7 @@ export function PullRequestDetailPanel({
         handoffSummary.headBranch,
         detail?.headRepositoryNameWithOwner,
         sourceControlClients.parseChangeRequestUrl(handoffSummary.url)?.link.repositoryUrl ?? null,
+        detail?.headSha,
       )
     : loadingCheckoutCommand;
   const vcsTerminology = useVcsTerminology(environmentId, detail?.workspaceRoot ?? null);

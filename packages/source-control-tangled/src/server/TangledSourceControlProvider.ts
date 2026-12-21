@@ -36,7 +36,7 @@ const SIGN_IN_HINT = "Sign in to Tangled in Settings → Source control → Tang
 const PAGE_SIZE = 100;
 /** Tickets read per state looking for a branch's pull request; Tangled cannot filter by branch. */
 const BRANCH_SCAN_LIMIT = 200;
-/** Where `tg repo create` and the web put a new repository unless told otherwise. */
+/** Tangled's default knot for new repositories. */
 const DEFAULT_KNOT = "knot1.tangled.sh";
 const KNOT_HOST =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/u;
@@ -378,8 +378,8 @@ export const makeWithPushFollowers = Effect.gen(function* () {
   });
 
   /**
-   * A new repository is minted by a knot and claimed by a declaration on the owner's PDS, as
-   * `tg repo create` and the web do. The declaration is looked for first so a name clash never
+   * A new repository is minted by a knot and claimed by a declaration on the owner's PDS.
+   * The declaration is looked for first so a name clash never
    * mints a repository at all.
    */
   const createRepository: SourceControlProvider.SourceControlProvider["Service"]["createRepository"] =
@@ -497,7 +497,6 @@ export const makeWithPushFollowers = Effect.gen(function* () {
           sourceBranch: SourceControlProvider.sourceBranch(input),
         };
         const failed = fromApi(operation, input.cwd);
-        // The branch was pushed already; propose what the host has, as `tg pr create` does.
         const round = yield* TangledRound.proposeRound(api, roundSource).pipe(
           Effect.mapError(failed),
         );

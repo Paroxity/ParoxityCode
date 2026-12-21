@@ -341,11 +341,11 @@ const fork = (calls: Array<RecordedRequest>) => ({
   "org.tangled.repo.getRepoByName": getRepoByRepoDid,
   "org.tangled.track.getTicketView": getTicketView,
   "org.tangled.temp.review.listPatches": listPatches,
-  "sh.tangled.git.temp2.getDiff": { diffs: [] },
+  "org.tangled.temp.git.getDiff": { diffs: [] },
   // Answers only in the order knotmirror reads: the earlier round's range, then the later one's.
-  "sh.tangled.git.temp2.getInterdiff": (request: RecordedRequest) => {
+  "org.tangled.temp.git.getInterdiff": (request: RecordedRequest) => {
     calls.push(request);
-    const asked = ["baseCommit1", "baseCommit2", "headCommit1", "headCommit2"]
+    const asked = ["oldBase", "oldHead", "newBase", "newHead"]
       .map((key) => request.params.get(key))
       .join(" ");
     return asked === interdiffOf(R1, R3)
@@ -386,11 +386,10 @@ describe("TangledPullRequestProvider rounds", () => {
     return Effect.gen(function* () {
       const provider = yield* TangledPullRequestProvider.make;
       yield* provider.getDiffFilePaths!({ ...pull, round: { number: 1 } });
-      const [diff] = fake.calls("sh.tangled.git.temp2.getDiff");
-      assert.deepStrictEqual(
-        ["baseRepo", "baseCommit", "headRepo", "headCommit"].map((key) => diff?.params.get(key)),
-        [CORE, R1?.base.oid, FORK, R1?.head.oid],
-      );
+      const [diff] = fake.calls("org.tangled.temp.git.getDiff");
+      assert.deepStrictEqual(diff?.params.getAll("repos"), [CORE, FORK]);
+      assert.strictEqual(diff?.params.get("base"), R1?.base.oid);
+      assert.strictEqual(diff?.params.get("head"), R1?.head.oid);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -418,14 +417,8 @@ describe("TangledPullRequestProvider rounds", () => {
       });
       assert.deepStrictEqual(rebased.files, []);
       assert.deepStrictEqual(
-        interdiffs.map((request) => [
-          request.params.get("baseRepo"),
-          request.params.get("headRepo"),
-        ]),
-        [
-          [FORK, FORK],
-          [FORK, FORK],
-        ],
+        interdiffs.map((request) => request.params.getAll("repos")),
+        [[FORK], [FORK]],
         "the file's contents reuse the slice's interdiff",
       );
       // The rebased left side exists only inline, so no blob is read for it.

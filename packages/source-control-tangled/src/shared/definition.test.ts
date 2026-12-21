@@ -145,12 +145,22 @@ describe("Tangled pull request URLs", () => {
     });
   });
 
-  it("recognizes tg commands that change a pull request", () => {
-    expect(definition.checkoutCommand({ number: 12, headBranch: "x" })).toBe("tg pr checkout 12");
-    for (const command of ["tg pr merge 12", "tg pr close 12 --comment x"]) {
+  it("checks out the submitted commit from its source repository, not the moving branch", () => {
+    const headSha = "a".repeat(40);
+    const repo = "did:plc:n5nzazxexda7zojeqyj3erjv";
+    const input = { number: 12, headBranch: "main", headRepositoryNameWithOwner: repo };
+    expect(definition.checkoutCommand(input)).toBeNull();
+    expect(definition.checkoutCommand({ ...input, headSha })).toBe(
+      `git fetch https://tangled.org/${repo} ${headSha} && git switch -c pr-12 ${headSha}`,
+    );
+    expect(definition.checkoutCommand({ ...input, headSha: "main; exit" })).toBeNull();
+  });
+
+  it("recognizes Tangled CLI commands that change a pull request", () => {
+    for (const command of ["tangled pull merge 12", "tangled pr close 12"]) {
       expect(definition.changeRequestCloseCommand?.test(command), command).toBe(true);
     }
-    expect(definition.changeRequestCloseCommand?.test("tg pr view 12")).toBe(false);
-    expect(definition.changeRequestCreateCommand?.test("tg pr create --title x")).toBe(true);
+    expect(definition.changeRequestCloseCommand?.test("tangled pr view 12")).toBe(false);
+    expect(definition.changeRequestCreateCommand?.test("tangled pull create --title x")).toBe(true);
   });
 });

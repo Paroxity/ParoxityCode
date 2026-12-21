@@ -607,6 +607,7 @@ export const make = Effect.gen(function* () {
         changedFiles: stats.length,
         checksState: checksStateOf(checks),
         headSha: round.headOid,
+        headRepositoryNameWithOwner: round.sourceRepoDid,
         body: ticket.body,
         reviewers: [],
         checks,

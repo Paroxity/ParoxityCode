@@ -37,9 +37,9 @@ export const NSID = {
   getMergeBase: "org.tangled.temp.git.getMergeBase",
   listCommits: "org.tangled.temp.git.listCommits",
   getBlob: "org.tangled.temp.git.getBlob",
-  getDiff: "sh.tangled.git.temp2.getDiff",
-  getInterdiff: "sh.tangled.git.temp2.getInterdiff",
-  mergeCheck: "sh.tangled.git.temp2.mergeCheck",
+  getDiff: "org.tangled.temp.git.getDiff",
+  getInterdiff: "org.tangled.temp.git.getInterdiff",
+  mergeCheck: "org.tangled.temp.git.mergeCheck",
   queryPipelines: "org.tangled.ci.queryPipelines",
   getRecord: "com.atproto.repo.getRecord",
   createRecord: "com.atproto.repo.createRecord",
@@ -799,13 +799,13 @@ export const make = Effect.gen(function* () {
   );
 
   const diffs = yield* cached(
-    (params: Readonly<Record<string, string>>) =>
+    (params: QueryParams) =>
       read(NSID.getDiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
     DIFF_TTL,
     DIFF_CAPACITY,
   );
   const interdiffs = yield* cached(
-    (params: Readonly<Record<string, string>>) =>
+    (params: QueryParams) =>
       read(NSID.getInterdiff, params, Diffs).pipe(Effect.map((result) => result.diffs)),
     DIFF_TTL,
     DIFF_CAPACITY,
@@ -951,31 +951,27 @@ export const make = Effect.gen(function* () {
     ),
     getDiff: Effect.fn("TangledApi.getDiff")((input) =>
       Cache.get(diffs, {
-        baseRepo: input.baseRepoDid,
-        baseCommit: input.baseCommit,
-        headRepo: input.headRepoDid,
-        headCommit: input.headCommit,
+        repos: [...new Set([input.baseRepoDid, input.headRepoDid])],
+        base: input.baseCommit,
+        head: input.headCommit,
       }),
     ),
     getInterdiff: Effect.fn("TangledApi.getInterdiff")((input) =>
-      // Named for the two rounds, not two sides: `base*` is the earlier round's range.
       Cache.get(interdiffs, {
-        baseRepo: input.from.sourceRepoDid,
-        baseCommit1: input.from.baseOid,
-        baseCommit2: input.from.headOid,
-        headRepo: input.to.sourceRepoDid,
-        headCommit1: input.to.baseOid,
-        headCommit2: input.to.headOid,
+        repos: [...new Set([input.from.sourceRepoDid, input.to.sourceRepoDid])],
+        oldBase: input.from.baseOid,
+        oldHead: input.from.headOid,
+        newBase: input.to.baseOid,
+        newHead: input.to.headOid,
       }),
     ),
     mergeCheck: Effect.fn("TangledApi.mergeCheck")((input) =>
       read(
         NSID.mergeCheck,
         {
-          targetRepo: input.targetRepoDid,
-          targetCommit: input.targetCommit,
-          sourceRepo: input.sourceRepoDid,
-          sourceCommit: input.sourceCommit,
+          repos: [...new Set([input.targetRepoDid, input.sourceRepoDid])],
+          target: input.targetCommit,
+          source: input.sourceCommit,
         },
         MergeCheck,
       ).pipe(

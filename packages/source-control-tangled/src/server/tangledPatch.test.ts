@@ -122,7 +122,7 @@ describe("readPatchSlice", () => {
       hunks: [],
     }));
     const fake = fakeTangled({
-      "sh.tangled.git.temp2.getDiff": { diffs: files },
+      "org.tangled.temp.git.getDiff": { diffs: files },
       "org.tangled.temp.git.getBlob": (_request: RecordedRequest) => ({ body: big }),
     });
     return Effect.gen(function* () {
@@ -134,7 +134,7 @@ describe("readPatchSlice", () => {
       assert.strictEqual(second.nextCursor, null);
       assert.include(second.patch, "diff --git a/three b/three");
       assert.strictEqual(
-        fake.calls("sh.tangled.git.temp2.getDiff").length,
+        fake.calls("org.tangled.temp.git.getDiff").length,
         1,
         "the second page reuses the first page's diff",
       );
@@ -143,7 +143,7 @@ describe("readPatchSlice", () => {
 
   it.effect("names a binary or oversized file without reading it", () => {
     const fake = fakeTangled({
-      "sh.tangled.git.temp2.getDiff": {
+      "org.tangled.temp.git.getDiff": {
         diffs: [
           {
             lhsSrc: { ...side("logo.png", "d".repeat(40), 10), isBinary: true },

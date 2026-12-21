@@ -25,7 +25,7 @@ export interface TangledRoundSource {
 
 /**
  * The range a round of `sourceBranch` proposes now: its tip as Tangled has it, from where it left
- * the target's tip, as `tg pr create` and the web's Resubmit compute it.
+ * the target's tip.
  */
 export const proposeRound = Effect.fn("TangledRound.proposeRound")(function* (
   api: TangledApi.TangledApi["Service"],

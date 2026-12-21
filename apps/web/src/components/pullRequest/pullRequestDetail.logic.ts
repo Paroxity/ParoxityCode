@@ -135,10 +135,11 @@ export function pullRequestCheckoutCommand(
   headBranch: string,
   headRepositoryNameWithOwner?: string | null,
   repositoryUrl?: string | null,
+  headSha?: string,
 ): string | null {
   return sourceControlClients
     .get(provider)
-    .checkoutCommand({ number, headBranch, headRepositoryNameWithOwner, repositoryUrl });
+    .checkoutCommand({ number, headBranch, headRepositoryNameWithOwner, repositoryUrl, headSha });
 }
 
 export function loadingPullRequestCheckoutCommand(

@@ -231,9 +231,16 @@ export const definition = defineSourceControl({
   parseCommitUrl,
   changeRequestUrlFromReferenceAutolink: () => null,
   changeRequestActions: new Set(["close", "reopen", "merge", "resubmit"] as const),
-  checkoutCommand: ({ number }) => `tg pr checkout ${number}`,
-  changeRequestCloseCommand: /\btg\s+pr\s+(?:merge|close)\b/u,
-  changeRequestCreateCommand: /\btg\s+pr\s+create\b/u,
+  checkoutCommand: ({ number, headSha, headRepositoryNameWithOwner: repo }) =>
+    repo &&
+    isDid(repo) &&
+    headSha &&
+    /^[a-f0-9]{40}$/iu.test(headSha) &&
+    Number.isSafeInteger(number)
+      ? `git fetch https://${TANGLED_WEB_HOST}/${repo} ${headSha} && git switch -c pr-${number} ${headSha}`
+      : null,
+  changeRequestCloseCommand: /\btangled\s+(?:pull|pr)\s+(?:merge|close)\b/u,
+  changeRequestCreateCommand: /\btangled\s+(?:pull|pr)\s+create\b/u,
   authorProfileUrl: ({ login }) =>
     login.length > 0 ? `https://${TANGLED_WEB_HOST}/${encodeURIComponent(login)}` : null,
   reviewSummaryRequired: () => false,

@@ -11,6 +11,7 @@ import listComments from "./fixtures/listComments.json" with { type: "json" };
 import listCommits from "./fixtures/listCommits.json" with { type: "json" };
 import listPatches from "./fixtures/listPatches.json" with { type: "json" };
 import listPulls from "./fixtures/listPulls.json" with { type: "json" };
+import mergeCheck from "./fixtures/mergeCheck.json" with { type: "json" };
 import queryPipelines from "./fixtures/queryPipelines.json" with { type: "json" };
 import resolveMiniDoc from "./fixtures/resolveMiniDoc.json" with { type: "json" };
 import * as TangledApi from "./TangledApi.ts";
@@ -138,7 +139,8 @@ describe("TangledApi", () => {
     const fake = fakeTangled({
       ...core,
       "org.tangled.ci.queryPipelines": queryPipelines,
-      "sh.tangled.git.temp2.getDiff": getDiff,
+      "org.tangled.temp.git.getDiff": getDiff,
+      "org.tangled.temp.git.mergeCheck": mergeCheck,
     });
     return Effect.gen(function* () {
       const api = yield* TangledApi.TangledApi;
@@ -167,12 +169,25 @@ describe("TangledApi", () => {
       assert.strictEqual(blocked[0]?.status, "action-required");
       assert.strictEqual(checksStateOf(blocked), "pending");
 
+      const base = "02d9ff54fcdb96ae5665feb794aa14ba24302a79";
       const files = yield* api.getDiff({
         baseRepoDid: CORE,
-        baseCommit: "02d9ff54fcdb96ae5665feb794aa14ba24302a79",
+        baseCommit: base,
         headRepoDid: CORE,
         headCommit: head,
       });
+      const [diff] = fake.calls("org.tangled.temp.git.getDiff");
+      assert.deepStrictEqual(diff?.params.getAll("repos"), [CORE]);
+      yield* api.mergeCheck({
+        targetRepoDid: CORE,
+        targetCommit: base,
+        sourceRepoDid: CORE,
+        sourceCommit: head,
+      });
+      const [merge] = fake.calls("org.tangled.temp.git.mergeCheck");
+      assert.deepStrictEqual(merge?.params.getAll("repos"), [CORE]);
+      assert.strictEqual(merge?.params.get("target"), base);
+      assert.strictEqual(merge?.params.get("source"), head);
       assert.deepStrictEqual(
         files.map((file) => [file.rhsSrc.path, lineStats(file)]),
         [
