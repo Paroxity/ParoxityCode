@@ -16,6 +16,10 @@ import {
   getDefaultCloneUrl,
   getNewProjectPathPreview,
   getNewProjectPublishTarget,
+  newProjectUsesOwner,
+  newProjectPlacement,
+  newProjectTargetKey,
+  newProjectTargetLabel,
   getNewProjectPublishTargets,
   getNewProjectRepository,
   githubIncompleteOwnerRepositoryMessage,
@@ -43,7 +47,6 @@ import {
   CommandId,
   type EnvironmentId,
   ProjectId,
-  type SourceControlProviderKind,
 } from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
@@ -909,7 +912,10 @@ export function AddProjectNewScreen() {
   const discovery = useAtomValue(
     environment === null
       ? NO_RESULT
-      : sourceControlEnvironment.discovery({ environmentId: environment.environmentId, input: {} }),
+      : sourceControlEnvironment.discovery({
+          environmentId: environment.environmentId,
+          input: { includeOwners: true },
+        }),
   );
   const publishTargets = getNewProjectPublishTargets(
     AsyncResult.getOrElse(discovery, () => null),
@@ -917,21 +923,24 @@ export function AddProjectNewScreen() {
   );
   const [name, setName] = useState("");
   const [publishes, setPublishes] = useState(false);
-  const [publishKind, setPublishKind] = useState<SourceControlProviderKind | null>(null);
-  const publishTarget = getNewProjectPublishTarget(publishTargets, publishKind);
+  const [publishKey, setPublishKey] = useState<string | null>(null);
+  const publishTarget = getNewProjectPublishTarget(publishTargets, publishKey);
+  const template = environment?.newProjectPathTemplate ?? "";
+  const loadingOwners = newProjectUsesOwner(template) && discovery._tag === "Initial";
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trimmed = name.trim();
   const pathPreview =
     environment?.newProjectsRoot != null
-      ? getNewProjectPathPreview(environment.newProjectsRoot, trimmed)
+      ? getNewProjectPathPreview(environment.newProjectsRoot, trimmed, template, publishTarget)
       : null;
   const showMachines = environments.length > 1 || (environment === null && environments.length > 0);
   // State lags a render behind, so a double tap could start a second create.
   const submittingRef = useRef(false);
 
   const submit = async () => {
-    if (environment === null || trimmed.length === 0 || submittingRef.current) return;
+    if (environment === null || trimmed.length === 0 || loadingOwners || submittingRef.current)
+      return;
     dismissKeyboard();
     submittingRef.current = true;
     setError(null);
@@ -939,7 +948,10 @@ export function AddProjectNewScreen() {
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.createNew,
-      { environmentId: environment.environmentId, input: { name: trimmed } },
+      {
+        environmentId: environment.environmentId,
+        input: { name: trimmed, ...(template ? newProjectPlacement(publishTarget) : {}) },
+      },
       { reportFailure: false },
     );
     if (result._tag === "Failure") {
@@ -995,7 +1007,11 @@ export function AddProjectNewScreen() {
       environments={environments}
       selected={environment?.environmentId ?? null}
       disabled={submitting}
-      onSelect={setChosen}
+      onSelect={(id) => {
+        setChosen(id);
+        setPublishKey(null);
+        setPublishes(false);
+      }}
     />
   ) : null;
 
@@ -1016,7 +1032,7 @@ export function AddProjectNewScreen() {
               <Text
                 fontSize={13}
                 color={theme.secondary}
-                numberOfLines={2}
+                numberOfLines={0}
                 layout={{ paddingLeft: 20, paddingRight: 20 }}
               >
                 {trimmed.length > 0
@@ -1027,9 +1043,9 @@ export function AddProjectNewScreen() {
                     : m(msg`Creates ${{ path: pathPreview }}`)
                   : showMachines
                     ? m(
-                        msg`Goes in ${{ path: environment.newProjectsRoot }} on ${{ environment: environment.label }}`,
+                        msg`Goes in ${{ path: template || environment.newProjectsRoot }} on ${{ environment: environment.label }}`,
                       )
-                    : m(msg`Goes in ${{ path: environment.newProjectsRoot }}`)}
+                    : m(msg`Goes in ${{ path: template || environment.newProjectsRoot }}`)}
               </Text>
             )}
           </View>
@@ -1050,19 +1066,19 @@ export function AddProjectNewScreen() {
                 accessory={<Switch value={publishes} onChange={setPublishes} />}
                 onPress={() => setPublishes((current) => !current)}
               />
-              {publishes && publishTargets.length > 1
+              {(publishes || newProjectUsesOwner(template)) && publishTargets.length > 1
                 ? publishTargets.map((target) => (
                     <GroupedRow
-                      key={target.definition.kind}
+                      key={newProjectTargetKey(target)}
                       icon={`sourcecontrol.${target.definition.kind}`}
-                      title={target.definition.label}
+                      title={newProjectTargetLabel(target)}
                       disabled={submitting}
                       accessory={
-                        target.definition.kind === publishTarget.definition.kind ? (
+                        target === publishTarget ? (
                           <Icon name="checkmark" size={17} color={theme.icon} />
                         ) : undefined
                       }
-                      onPress={() => setPublishKind(target.definition.kind)}
+                      onPress={() => setPublishKey(newProjectTargetKey(target))}
                     />
                   ))
                 : null}
@@ -1073,7 +1089,7 @@ export function AddProjectNewScreen() {
             label={submitting ? m(msg("Creating…")) : m(msg("Create project"))}
             tone="primary"
             fullWidth
-            disabled={submitting || trimmed.length === 0}
+            disabled={loadingOwners || submitting || trimmed.length === 0}
             onPress={() => void submit()}
           />
           <GroupedSection key="existing">

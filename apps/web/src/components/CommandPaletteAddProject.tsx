@@ -1,9 +1,11 @@
 import {
   type AddProjectRemoteSource,
   type NewProjectPublishTarget,
+  newProjectTargetKey,
+  newProjectTargetLabel,
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { SourceControlProviderKind } from "@t3tools/contracts";
+
 import { FolderGit2Icon, LinkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT } from "gt-react";
@@ -77,8 +79,8 @@ export function CommandPaletteSubmitButton(props: {
 export function NewProjectPublishHostPicker(props: {
   readonly disabled: boolean;
   readonly targets: ReadonlyArray<NewProjectPublishTarget>;
-  readonly value: SourceControlProviderKind;
-  readonly onValueChange: (kind: SourceControlProviderKind) => void;
+  readonly value: NewProjectPublishTarget;
+  readonly onValueChange: (key: string) => void;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -97,22 +99,24 @@ export function NewProjectPublishHostPicker(props: {
         disabled={props.disabled}
         open={open}
         onOpenChange={setOpen}
-        value={props.value}
+        value={newProjectTargetKey(props.value)}
         onValueChange={(kind) => {
           if (kind !== null) props.onValueChange(kind);
         }}
       >
         <SelectTrigger size="xs" variant="ghost" aria-label={gt`Host for the new repository`}>
-          <SelectValue>
-            {(kind: SourceControlProviderKind) => sourceControlClients.get(kind).label}
-          </SelectValue>
+          <SelectValue>{newProjectTargetLabel(props.value)}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="end" alignItemWithTrigger={false}>
           {props.targets.map((target) => (
-            <SelectItem key={target.definition.kind} hideIndicator value={target.definition.kind}>
+            <SelectItem
+              key={newProjectTargetKey(target)}
+              hideIndicator
+              value={newProjectTargetKey(target)}
+            >
               <span className="inline-flex items-center gap-1.5">
                 {sourceControlHostIcon(target.definition, "size-3.5")}
-                {target.definition.label}
+                {newProjectTargetLabel(target)}
               </span>
             </SelectItem>
           ))}

@@ -4,10 +4,13 @@ import {
   type GitManagerServiceError,
   ProjectId,
   type ProjectScript,
+  type ProjectCreateNewInput,
   type ThreadId,
   VcsProcessSpawnError,
 } from "@t3tools/contracts";
-import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { foldLatinDiacritics, newProjectPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -25,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -90,6 +94,8 @@ export class NamedProjectFolderError extends Schema.TaggedError<NamedProjectFold
   },
 ) {
   override get message(): string {
+    if (this.cause === "invalid-template")
+      return "Invalid new project path. Use an absolute or ~/ path with {owner}, {forge} and a final {projectName} folder.";
     return isGitCommandError(this.cause) && isMissingExecutable(this.cause.cause)
       ? "Git isn't installed on this machine. Install Git to create a project."
       : "Failed to create the project folder.";
@@ -125,10 +131,11 @@ export class ManagedProjectFolders extends Context.Service<
     }) => Effect.Effect<Option.Option<string>, ScratchFolderError>;
     readonly namedProjectsRoot: string;
     /** Removes failed/cancelled creations' folders only while no project owns them. */
-    readonly createNamedProject: (input: {
-      readonly name: string;
-      readonly scripts?: readonly ProjectScript[];
-    }) => Effect.Effect<
+    readonly createNamedProject: (
+      input: ProjectCreateNewInput & {
+        readonly scripts?: readonly ProjectScript[];
+      },
+    ) => Effect.Effect<
       {
         readonly projectId: ProjectId;
         readonly workspaceRoot: string;
@@ -238,6 +245,8 @@ const isGitMissing = (error: GitManagerServiceError) =>
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const home = yield* HostProcess.HomeDirectory;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const gitWorkflow = yield* GitWorkflow.GitWorkflowService;
@@ -413,33 +422,37 @@ const make = Effect.gen(function* () {
   const namedProjectsRoot = path.resolve(config.baseDir, "projects");
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
-    name: string,
+    input: ProjectCreateNewInput,
   ) {
+    const { newProjectPathTemplate } = yield* settings.getSettings.pipe(
+      Effect.mapError((cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause })),
+    );
+    const preview = newProjectPath(namedProjectsRoot, newProjectPathTemplate, input);
+    const destination = preview && expandHomePath(preview, home);
+    if (!destination || !path.isAbsolute(destination))
+      return yield* new NamedProjectFolderError({
+        folder: newProjectPathTemplate,
+        cause: "invalid-template",
+      });
+    const parent = path.dirname(destination);
+    const folderName = path.basename(destination);
     yield* fileSystem
-      .makeDirectory(namedProjectsRoot, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
-        ),
-      );
-    const folderName = newProjectFolderName(name);
+      .makeDirectory(parent, { recursive: true })
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: parent, cause })));
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
           attempt > MAX_NAMED_FOLDER_ATTEMPTS
             ? Option.none()
             : Option.some(
-                path.join(
-                  namedProjectsRoot,
-                  attempt === 1 ? folderName : `${folderName}-${attempt}`,
-                ),
+                path.join(parent, attempt === 1 ? folderName : `${folderName}-${attempt}`),
               ),
         ),
       (folder, cause) => new NamedProjectFolderError({ folder, cause }),
     );
     if (Option.isSome(claimed)) return claimed.value;
     return yield* new NamedProjectFolderError({
-      folder: path.join(namedProjectsRoot, folderName),
+      folder: path.join(parent, folderName),
       cause: `Every folder name for "${folderName}" is taken.`,
     });
   });
@@ -491,7 +504,7 @@ const make = Effect.gen(function* () {
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    const workspaceRoot = yield* claimNamedFolder(input.name);
+    const workspaceRoot = yield* claimNamedFolder(input);
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);

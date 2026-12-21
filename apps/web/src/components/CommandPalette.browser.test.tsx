@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { EnvironmentId, ProjectId, ThreadId, SourceControlProviderKind } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -10,6 +11,7 @@ import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
+import { NewProjectPublishHostPicker } from "./CommandPaletteAddProject";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -74,6 +76,26 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("selects an organization on the same host without enabling publication", async () => {
+    const definition = sourceControlClients.get(SourceControlProviderKind.make("tangled"));
+    const personal = { definition, owner: "me.example" };
+    const choose = vi.fn();
+    const toggle = vi.fn();
+    await using _screen = await render(
+      <div onClick={toggle}>
+        <NewProjectPublishHostPicker
+          value={personal}
+          targets={[personal, { definition, owner: "team.example" }]}
+          disabled={false}
+          onValueChange={choose}
+        />
+      </div>,
+    );
+    await page.getByRole("combobox", { name: "Host for the new repository" }).click();
+    await page.getByRole("option", { name: /team\.example/ }).click();
+    expect(choose).toHaveBeenCalledWith("tangled:team.example");
+    expect(toggle).not.toHaveBeenCalled();
+  });
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("acme");

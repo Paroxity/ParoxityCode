@@ -35,7 +35,7 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { resolvePastedPath } from "@t3tools/shared/path";
+import { newProjectPath, resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
@@ -648,6 +648,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
       ? [gt`New worktrees start from remote`]
       : []),
+    ...(settings.newProjectPathTemplate !== DEFAULT_UNIFIED_SETTINGS.newProjectPathTemplate
+      ? [gt`New project path`]
+      : []),
     ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
       ? [gt`Add project base directory`]
       : []),
@@ -778,6 +781,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
+      newProjectPathTemplate: DEFAULT_UNIFIED_SETTINGS.newProjectPathTemplate,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
@@ -2052,12 +2056,50 @@ export function ThreadsSettingsPanel() {
     textGenerationModelInstanceEntries,
     true,
   );
+  const templateHelp = gt`Leave blank for the default folder. Use {forge}, {owner} and {projectName} as folder names. Without an account, {forge} and {owner} use “local”.`;
+  const mixedTemplate = useScopedSettingsMixed(["newProjectPathTemplate"]);
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
 
   return (
     <SettingsPageContainer>
       <SettingsSection id="new-projects" title={gt`New projects`}>
+        <SettingsRow
+          serverScoped
+          settingKeys={["newProjectPathTemplate"]}
+          {...setting("new-project-path")}
+          description={templateHelp}
+          resetAction={
+            settings.newProjectPathTemplate ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() => updateSettings({ newProjectPathTemplate: "" })}
+              />
+            ) : null
+          }
+          control={
+            <DraftInput
+              size="sm"
+              className="w-full sm:w-72"
+              value={mixedTemplate ? "" : settings.newProjectPathTemplate}
+              onCommit={(next) => {
+                const template = next.trim();
+                if (newProjectPath("/", template, { name: "example" }) === null) {
+                  toastManager.add({
+                    type: "error",
+                    title: gt`New project path`,
+                    description: templateHelp,
+                  });
+                  return;
+                }
+                updateSettings({ newProjectPathTemplate: template });
+              }}
+              placeholder={mixedTemplate ? gt`Mixed` : "~/git/{owner}/{projectName}"}
+              spellCheck={false}
+              aria-label={gt`New project path`}
+            />
+          }
+        />
         <SettingsRow
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}

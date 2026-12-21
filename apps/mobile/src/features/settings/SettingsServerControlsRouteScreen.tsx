@@ -1,5 +1,7 @@
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
+import { newProjectPath } from "@t3tools/shared/path";
+import * as Dialog from "../../components/ui/Dialog";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
@@ -285,6 +287,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     targets.map((target) => target.environment.serverConfig.managedPolicy),
     m,
   );
+  const projectPath = uniform("newProjectPathTemplate");
+  const projectPathHelp = gt`Leave blank for the default folder. Use {forge}, {owner} and {projectName} as folder names. Without an account, {forge} and {owner} use “local”.`;
   const disabledFor = (key: string) =>
     disabled ||
     managed(key) !== undefined ||
@@ -446,6 +450,33 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ defaultAutoPull: value })}
                   />
                 </SettingsSection>
+                {!projectSelected ? (
+                  <SettingsSection
+                    title={gt`New project path`}
+                    footer={managedSubtitle("newProjectPathTemplate", projectPathHelp)}
+                  >
+                    <SettingsRow
+                      icon="folder"
+                      label={projectPath === null ? gt`Mixed` : projectPath || gt`Default`}
+                      disabled={disabledFor("newProjectPathTemplate")}
+                      onPress={() =>
+                        Dialog.prompt({
+                          title: gt`New project path`,
+                          message: projectPathHelp,
+                          placeholder: "~/git/{owner}/{projectName}",
+                          initialValue: projectPath ?? "",
+                          confirmText: gt`Save`,
+                          onConfirm: (value) => {
+                            const template = value.trim();
+                            if (newProjectPath("/", template, { name: "example" }) === null)
+                              return Dialog.alert(gt`New project path`, projectPathHelp);
+                            write({ newProjectPathTemplate: template });
+                          },
+                        })
+                      }
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt`Clones`}>
                   <SettingsSwitchRow
                     icon="folder"

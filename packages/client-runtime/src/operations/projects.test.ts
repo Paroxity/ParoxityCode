@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
 
 import {
   findExistingAddProject,
+  getNewProjectPublishTarget,
+  getNewProjectPublishTargets,
+  getNewProjectPathPreview,
+  getNewProjectRepository,
+  newProjectTargetKey,
   getCloneDestinationForPickedFolder,
   getCloneDestinationPath,
   getCloneDirectoryLeafName,
@@ -14,6 +20,46 @@ import {
 import type { EnvironmentProject } from "../state/models.ts";
 
 describe("add project shared logic", () => {
+  it("uses the selected organization for the path and the final repository name", () => {
+    const targets = getNewProjectPublishTargets(
+      {
+        versionControlSystems: [],
+        sourceControlProviders: [
+          {
+            kind: SourceControlProviderKind.make("tangled"),
+            label: "Tangled",
+            status: "available",
+            installHint: "Sign in",
+            version: Option.none(),
+            detail: Option.none(),
+            auth: {
+              status: "authenticated",
+              account: Option.some("me.example"),
+              detail: Option.none(),
+              host: Option.some("tangled.org"),
+            },
+            repositoryOwners: ["team.example", "team.example"],
+          },
+        ],
+      },
+      { tangled: true },
+    );
+    expect(targets.map((t) => t.owner)).toEqual(["me.example", "team.example"]);
+    const team = targets.at(1);
+    if (!team) throw new Error("Missing team");
+    const selected = getNewProjectPublishTarget(targets, newProjectTargetKey(team));
+    expect(
+      getNewProjectPathPreview(
+        "/default",
+        "Airband",
+        "~/git/{forge}/{owner}/{projectName}",
+        selected,
+      ),
+    ).toBe("~/git/tangled/team.example/airband");
+    expect(getNewProjectRepository(team, "/git/team.example/airband-2")).toBe(
+      "team.example/airband-2",
+    );
+  });
   it("routes owner/repository shorthand to GitHub over HTTPS", () => {
     expect(normalizePastedCloneUrl("imputnet/helium")).toBe(
       "https://github.com/imputnet/helium.git",

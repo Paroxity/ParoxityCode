@@ -2,11 +2,26 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   workspaceRelativeFilePath,
   newProjectFolderName,
+  newProjectPath,
   resolvePastedPath,
   resolveWorkspaceFilePath,
 } from "./path.ts";
 
 describe("path helpers", () => {
+  it("expands new project templates without interpreting owner names as paths", () => {
+    const project = { name: "Air Band", owner: "kaeden.codes", forge: "tangled" };
+    expect(newProjectPath("/data/projects", "", project)).toBe("/data/projects/air-band");
+    expect(newProjectPath("/old", "~/git/{owner}/{projectName}", project)).toBe(
+      "~/git/kaeden.codes/air-band",
+    );
+    expect(newProjectPath("/old", "C:\\git\\{forge}\\{owner}", project)).toBe(
+      "C:\\git\\tangled\\kaeden.codes\\air-band",
+    );
+    expect(newProjectPath("/old", "~/git/{owner}", { name: "Demo" })).toBe("~/git/local/demo");
+    for (const template of ["relative", "/git/{unknown}", "/git/../else", "/git/{projectName}/dir"])
+      expect(newProjectPath("/old", template, project)).toBeNull();
+    expect(newProjectPath("/old", "/git/{owner}", { ...project, owner: "../other" })).toBeNull();
+  });
   // regression: #17923 literal colons in names are kept, not parsed as positions
   it.each([
     ["report:123", "/workspace", "/workspace/report:123"],

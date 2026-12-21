@@ -110,6 +110,10 @@ export function fakeTangled(
   const auth = Layer.succeed(
     TangledAuth,
     TangledAuth.of({
+      organizations: Effect.succeed([]),
+      asOwner: Effect.fn("TangledAuth.asOwner")(
+        <A, E, R>(_: string, effect: Effect.Effect<A, E, R>) => effect,
+      ),
       viewer: Effect.succeed(Option.fromNullishOr(viewer)),
       readSession: Effect.sync(options.readSession ?? (() => null)),
       serviceAuth: Effect.fn("FakeTangledAuth.serviceAuth")((input) =>

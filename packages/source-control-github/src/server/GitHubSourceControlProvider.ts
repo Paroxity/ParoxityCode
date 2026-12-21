@@ -473,6 +473,9 @@ function repositoryCloneUrls(
   return { nameWithOwner: raw.full_name, url: raw.html_url, sshUrl: raw.ssh_url };
 }
 
+const decodeOrganizations = decodeJsonResult(
+  Schema.Array(Schema.Struct({ login: TrimmedNonEmptyString })),
+);
 const decodeViewerLogin = decodeJsonResult(Schema.Struct({ login: TrimmedNonEmptyString }));
 
 const decodeRestPullRequests = decodeJsonResult(Schema.Array(Schema.Unknown));
@@ -1299,6 +1302,24 @@ export const make = Effect.gen(function* () {
           ),
         ),
     ),
+    listRepositoryOwners: Effect.gen(function* () {
+      const host = environment.GH_HOST?.trim().toLowerCase() || "github.com";
+      const owners: string[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const response = yield* rest({
+          host,
+          operation: "listRepositoryOwners",
+          path: `user/orgs?per_page=100&page=${page}`,
+          allowReserve: false,
+        });
+        const decoded = decodeOrganizations(response.body);
+        if (Result.isFailure(decoded))
+          return yield* failure("Could not list GitHub organizations.", decoded.failure);
+        owners.push(...decoded.success.map((org) => org.login));
+        if (decoded.success.length < 100) break;
+      }
+      return owners;
+    }).pipe(Effect.mapError(providerError("listRepositoryOwners", ""))),
     createRepository: Effect.fn("GitHubSourceControlProvider.createRepository")(
       function* (input) {
         const locator = parseGitHubRepositorySelector(

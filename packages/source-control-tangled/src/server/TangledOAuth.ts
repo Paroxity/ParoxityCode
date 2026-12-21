@@ -22,7 +22,7 @@ import { publicHttpsUrl, type HostGuard } from "./publicHost.ts";
  */
 
 /** Tangled permissions; it must match the relay's client metadata in `infra/tangled-oauth`. */
-export const SCOPE = [
+const REPOSITORY_SCOPES = [
   "atproto",
   "repo:org.tangled.repo.declaration",
   "rpc:org.tangled.temp.viewer.createToken?aud=*",
@@ -37,7 +37,17 @@ export const SCOPE = [
   "rpc:org.tangled.repo.deleteRepo?aud=*",
   "rpc:org.tangled.review.submitPatch?aud=*",
   "rpc:org.tangled.git.receivePack?aud=*",
+];
+export const SCOPE = [
+  ...REPOSITORY_SCOPES,
+  "rpc:farm.tranquil.delegation.authorize?aud=*",
+  "rpc:farm.tranquil.delegation.listControlledAccounts?aud=*",
 ].join(" ");
+export const ORGANIZATION_PDS = "https://org.tngl.sh";
+const encodeBody = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const controllerClaim = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ act: Schema.Struct({ sub: Schema.String }) })),
+);
 
 const REQUEST_TIMEOUT = Duration.seconds(15);
 
@@ -314,6 +324,7 @@ export const makeClient = (http: HttpClient.HttpClient, guard: HostGuard) => {
     readonly state: string;
     readonly challenge: string;
     readonly loginHint: string | undefined;
+    readonly scope?: string;
   }) =>
     formPost(
       input.key,
@@ -322,7 +333,7 @@ export const makeClient = (http: HttpClient.HttpClient, guard: HostGuard) => {
         client_id: input.clientId,
         response_type: "code",
         redirect_uri: input.redirectUri,
-        scope: SCOPE,
+        scope: input.scope ?? SCOPE,
         state: input.state,
         code_challenge: input.challenge,
         code_challenge_method: "S256",
@@ -388,7 +399,141 @@ export const makeClient = (http: HttpClient.HttpClient, guard: HostGuard) => {
   const resource = (session: Session, request: HttpClientRequest.HttpClientRequest) =>
     dpopExecute(session.dpopKey, request, session.accessToken);
 
-  return { discover, authorizationServer, pushAuthorization, exchangeCode, refresh, resource };
+  const organizationRequest = <S extends Schema.Codec<unknown, unknown, never, never>>(
+    path: string,
+    schema: S,
+    token?: string,
+    body?: unknown,
+  ) => {
+    const url = ORGANIZATION_PDS + path;
+    const request =
+      body === undefined
+        ? HttpClientRequest.get(url)
+        : HttpClientRequest.post(url).pipe(
+            HttpClientRequest.bodyText(encodeBody(body), "application/json"),
+          );
+    return execute(token ? HttpClientRequest.bearerToken(request, token) : request).pipe(
+      Effect.flatMap((response) =>
+        response.status === 200
+          ? readJson(response)
+          : Effect.fail(
+              new OAuthError({ detail: `Tangled delegation returned HTTP ${response.status}.` }),
+            ),
+      ),
+      Effect.flatMap(decode(schema, "Invalid Tangled delegation response.")),
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.mapError((cause) =>
+        cause._tag === "OAuthError"
+          ? cause
+          : new OAuthError({ detail: "Could not reach Tangled organizations.", cause }),
+      ),
+      Effect.withTracerEnabled(false),
+    );
+  };
+  const controlledAccounts = (token: string) =>
+    organizationRequest(
+      "/xrpc/_delegation.listControlledAccounts",
+      Schema.Struct({
+        accounts: Schema.Array(
+          Schema.Struct({
+            did: Schema.String,
+            handle: Schema.optionalKey(Schema.String),
+            grantedScopes: Schema.String,
+          }),
+        ),
+      }),
+      token,
+    );
+
+  const delegate = Effect.fn("TangledOAuth.delegate")(function* (input: {
+    readonly did: string;
+    readonly controller: string;
+    readonly clientId: string;
+    readonly redirectUri: string;
+    readonly authorize: Effect.Effect<string, OAuthError>;
+  }) {
+    const server = yield* authorizationServer(ORGANIZATION_PDS);
+    if (
+      [
+        server.authorization_endpoint,
+        server.pushed_authorization_request_endpoint,
+        server.token_endpoint,
+      ].some((endpoint) => new URL(endpoint).origin !== ORGANIZATION_PDS)
+    )
+      return yield* new OAuthError({ detail: "Unexpected organization authorization server." });
+    const key = makeDpopKey();
+    const { state, challenge, verifier } = makeAuthorizationSecrets();
+    const { clientId, redirectUri } = input;
+    const url = yield* pushAuthorization({
+      server,
+      key,
+      clientId,
+      redirectUri,
+      state,
+      challenge,
+      loginHint: input.did,
+      scope: REPOSITORY_SCOPES.join(" "),
+    });
+    const request_uri = new URL(url).searchParams.get("request_uri");
+    if (!request_uri) return yield* new OAuthError({ detail: "Missing organization request URI." });
+    yield* organizationRequest(
+      "/oauth/delegation/auth-token",
+      Schema.Struct({ success: Schema.Literal(true) }),
+      yield* input.authorize,
+      { request_uri, delegated_did: input.did },
+    );
+    const consent = yield* organizationRequest(
+      "/oauth/authorize/consent?request_uri=" + encodeURIComponent(request_uri),
+      Schema.Struct({
+        scopes: Schema.Array(
+          Schema.Struct({ scope: Schema.String, restricted: Schema.optionalKey(Schema.Boolean) }),
+        ),
+      }),
+    );
+    const approved_scopes = consent.scopes
+      .filter((s) => !s.restricted && REPOSITORY_SCOPES.includes(s.scope))
+      .map((s) => s.scope);
+    const approval = yield* organizationRequest(
+      "/oauth/authorize/consent",
+      Schema.Struct({ redirect_uri: Schema.String }),
+      undefined,
+      { request_uri, approved_scopes, remember: false },
+    );
+    const callback = URL.parse(approval.redirect_uri);
+    const params = callback?.searchParams;
+    const code = params?.get("code");
+    if (
+      !code ||
+      !params ||
+      params.has("error") ||
+      params.get("state") !== state ||
+      (params.has("iss") && params.get("iss") !== server.issuer)
+    )
+      return yield* new OAuthError({ detail: "Invalid organization authorization response." });
+    const tokens = yield* exchangeCode({ server, key, clientId, redirectUri, verifier, code });
+    const claim = controllerClaim(
+      Buffer.from(tokens.access_token.split(".")[1] ?? "", "base64url").toString(),
+    );
+    if (
+      tokens.sub !== input.did ||
+      Option.isNone(claim) ||
+      claim.value.act.sub !== input.controller
+    )
+      return yield* new OAuthError({
+        detail: "The authorized organization or controller did not match.",
+      });
+    return yield* sessionOf({ tokens, server, pds: ORGANIZATION_PDS, key });
+  });
+  return {
+    discover,
+    authorizationServer,
+    pushAuthorization,
+    exchangeCode,
+    refresh,
+    resource,
+    controlledAccounts,
+    delegate,
+  };
 };
 
 /** The session a token response starts, with its expiry as an instant. */

@@ -30,6 +30,11 @@ export class TangledAuthError extends Schema.TaggedError<TangledAuthError>()("Ta
 export class TangledAuth extends Context.Service<
   TangledAuth,
   {
+    readonly organizations: Effect.Effect<ReadonlyArray<string>, TangledAuthError>;
+    readonly asOwner: <A, E, R>(
+      owner: string,
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | TangledAuthError, R>;
     readonly viewer: Effect.Effect<Option.Option<TangledViewer>>;
     readonly readSession: Effect.Effect<string | null>;
     /**

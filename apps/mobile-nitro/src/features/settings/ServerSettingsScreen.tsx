@@ -32,7 +32,8 @@ import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { prompt } from "../../ui/uikit.ts";
+import { newProjectPath } from "@t3tools/shared/path";
+import { alert, prompt } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import {
   type SettingsTarget,
@@ -557,6 +558,12 @@ export function ServerSettingsScreen() {
 
   const uniform = <K extends keyof ServerSettings>(key: K) =>
     uniformMobileSetting(displayTargets, key);
+  const projectPath = uniform("newProjectPathTemplate");
+  const projectPathHelp = m(
+    msg(
+      "Leave blank for the default folder. Use {forge}, {owner} and {projectName} as folder names. Without an account, {forge} and {owner} use “local”.",
+    ),
+  );
   const isMixed = (key: keyof ServerSettings) =>
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
   const managed = (...keys: ReadonlyArray<keyof ServerSettings>) =>
@@ -825,6 +832,32 @@ export function ServerSettingsScreen() {
                 m(msg("Keep the default branch current when there are no local changes.")),
               )}
             </GroupedSection>
+            {!projectSelected ? (
+              <GroupedSection
+                title={m(msg("New project path"))}
+                footer={managed("newProjectPathTemplate") ?? projectPathHelp}
+              >
+                <GroupedRow
+                  icon="folder"
+                  title={projectPath === null ? m(msg("Mixed")) : projectPath || m(msg("Default"))}
+                  disabled={disabledFor("newProjectPathTemplate")}
+                  chevron
+                  onPress={async () => {
+                    const template = (
+                      await prompt({
+                        title: m(msg("New project path")),
+                        initialValue: projectPath ?? "",
+                        confirmText: m(msg("Save")),
+                      })
+                    )?.trim();
+                    if (template === undefined) return;
+                    if (newProjectPath("/", template, { name: "example" }) === null)
+                      return alert(m(msg("New project path")), projectPathHelp);
+                    write({ newProjectPathTemplate: template });
+                  }}
+                />
+              </GroupedSection>
+            ) : null}
             <GroupedSection title={m(msg("Clones"))}>
               {toggle(
                 "ghqCloneLayout",

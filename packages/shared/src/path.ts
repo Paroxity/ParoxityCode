@@ -143,6 +143,34 @@ export function newProjectFolderName(name: string): string {
   return WINDOWS_RESERVED_NAME.test(slug) ? `${slug}-project` : slug;
 }
 
+export function newProjectPath(
+  root: string,
+  template: string,
+  input: { readonly name: string; readonly owner?: string; readonly forge?: string },
+): string | null {
+  const folder = newProjectFolderName(input.name);
+  if (!template) return resolveWorkspaceFilePath(folder, root);
+  if (!isHostPath(template) || /[\0\r\n]/u.test(template)) return null;
+  const values = { owner: input.owner ?? "local", forge: input.forge ?? "local" };
+  const parts = template.replaceAll("\\", "/").replace(/\/+$/u, "").split("/");
+  if (parts.at(-1) !== "{projectName}") parts.push("{projectName}");
+  for (const [index, part] of parts.entries()) {
+    if (part === "{owner}" || part === "{forge}") {
+      const value = part === "{owner}" ? values.owner : values.forge;
+      if (
+        !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(value) ||
+        value.endsWith(".") ||
+        WINDOWS_RESERVED_NAME.test(value.toLowerCase())
+      )
+        return null;
+      parts[index] = value;
+    } else if (index === parts.length - 1) {
+      parts[index] = folder;
+    } else if (part === "." || part === ".." || /[{}]/u.test(part)) return null;
+  }
+  return parts.join(isWindowsAbsolutePath(template) ? "\\" : "/");
+}
+
 const SLASH_PREFIXED_WINDOWS_DRIVE_PATTERN = /^\/[A-Za-z]:[\\/]/;
 
 /** Browser URL parsers write `C:/foo` as `/C:/foo` for file URLs. */

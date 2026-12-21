@@ -3722,7 +3722,10 @@ export const layerWsRpc = (
               ? { ...redacted, sparseWire: true as const }
               : redacted;
           }),
-        [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
+        [WS_METHODS.serverDiscoverSourceControl]: (input) =>
+          input.includeOwners
+            ? sourceControlDiscovery.discoverWithOwners
+            : sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({

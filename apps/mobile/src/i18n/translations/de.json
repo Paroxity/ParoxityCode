@@ -1,4 +1,7 @@
 {
+  "fc0423e16d3c73fe": "Pfad für neue Projekte",
+  "befecceedcde2f33": "Leer lassen, um den Standardordner zu verwenden. Nutze {forge}, {owner} und {projectName} als Ordnernamen. Ohne Konto haben {forge} und {owner} den Wert „local“.",
+  "bfe26ebd9eb97d4f": "Standard",
   "20bcb51b72f81d18": "Trotzdem laden",
   "ff043b6f11a3c75e": "Diese Datei ist zu groß für die Vorschau.",
   "1cddd78588e82fc5": "Chats",

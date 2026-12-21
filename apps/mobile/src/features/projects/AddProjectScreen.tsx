@@ -23,6 +23,10 @@ import {
   getDefaultCloneUrl,
   getNewProjectPathPreview,
   getNewProjectPublishTarget,
+  newProjectUsesOwner,
+  newProjectPlacement,
+  newProjectTargetKey,
+  newProjectTargetLabel,
   getNewProjectPublishTargets,
   getNewProjectRepository,
   githubIncompleteOwnerRepositoryMessage,
@@ -65,7 +69,6 @@ import {
   type ScopedThreadRef,
   type TurnItemId,
   resolveEnvironmentMachineKind,
-  SourceControlProviderKind,
 } from "@t3tools/contracts";
 import {
   StackActions,
@@ -130,6 +133,7 @@ interface EnvironmentOption {
   readonly machine: EnvironmentMachineKind;
   readonly baseDirectory: string | null;
   readonly newProjectsRoot: string | null;
+  readonly newProjectPathTemplate: string;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
   readonly i18nConnectionError?: MarkedText;
@@ -496,6 +500,7 @@ function useEnvironmentOptions(
         machine: resolveEnvironmentMachineKind(config ?? null),
         baseDirectory: config?.settings.addProjectBaseDirectory ?? null,
         newProjectsRoot: config?.newProjectsRoot ?? null,
+        newProjectPathTemplate: config?.settings.newProjectPathTemplate ?? "",
         connectionState: runtime?.connectionState ?? "available",
         connectionError: runtime?.connectionError ?? null,
         ...(runtime?.i18nConnectionError === undefined
@@ -1254,7 +1259,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: environment.environmentId,
-          input: {},
+          input: { includeOwners: true },
         }),
   );
   const publishTargets = getNewProjectPublishTargets(
@@ -1263,15 +1268,17 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
   );
   const [name, setName] = useState("");
   const [publishes, setPublishes] = useState(false);
-  const [publishKind, setPublishKind] = useState<SourceControlProviderKind | null>(null);
-  const publishTarget = getNewProjectPublishTarget(publishTargets, publishKind);
+  const [publishKey, setPublishKey] = useState<string | null>(null);
+  const publishTarget = getNewProjectPublishTarget(publishTargets, publishKey);
+  const template = environment?.newProjectPathTemplate ?? "";
+  const loadingOwners = newProjectUsesOwner(template) && discoveryState.isPending;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trimmedName = name.trim();
   const gt = useGT();
   const pathPreview =
     environment?.newProjectsRoot != null
-      ? getNewProjectPathPreview(environment.newProjectsRoot, trimmedName)
+      ? getNewProjectPathPreview(environment.newProjectsRoot, trimmedName, template, publishTarget)
       : null;
 
   const showMachines =
@@ -1304,7 +1311,11 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 />
               ) : null
             }
-            onPress={() => setSelectedEnvironmentId(option.environmentId)}
+            onPress={() => {
+              setSelectedEnvironmentId(option.environmentId);
+              setPublishKey(null);
+              setPublishes(false);
+            }}
           />
         );
       })}
@@ -1314,14 +1325,14 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
   // State lags a render behind, so a double tap could start a second create.
   const submittingRef = useRef(false);
   const submit = async () => {
-    if (!environment || trimmedName.length === 0 || submittingRef.current) return;
+    if (!environment || trimmedName.length === 0 || loadingOwners || submittingRef.current) return;
     const originRoute = getActiveRoute(navigation);
     submittingRef.current = true;
     setError(null);
     setIsSubmitting(true);
     const result = await createNew({
       environmentId: environment.environmentId,
-      input: { name: trimmedName },
+      input: { name: trimmedName, ...(template ? newProjectPlacement(publishTarget) : {}) },
     });
     if (AsyncResult.isFailure(result)) {
       submittingRef.current = false;
@@ -1392,7 +1403,8 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       {environment ? (
         <>
           <TextInput
-            className="h-12 min-h-12 rounded-[24px] px-4 py-0 text-base leading-snug"
+            className="h-14 min-h-14 rounded-[24px] px-4 py-0 text-base leading-snug"
+            accessibilityLabel={gt`Project name`}
             value={name}
             onChangeText={setName}
             autoCorrect={false}
@@ -1402,14 +1414,14 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
             onSubmitEditing={() => void submit()}
           />
           {pathPreview !== null ? (
-            <Text className="px-1 text-sm leading-snug text-foreground-muted" numberOfLines={2}>
+            <Text className="px-1 text-sm leading-snug text-foreground-muted">
               {trimmedName.length > 0
                 ? showMachines
                   ? gt`Creates ${{ path: pathPreview }} on ${{ environment: environment.label }}`
                   : gt`Creates ${{ path: pathPreview }}`
                 : showMachines
-                  ? gt`Goes in ${{ path: environment.newProjectsRoot }} on ${{ environment: environment.label }}`
-                  : gt`Goes in ${{ path: environment.newProjectsRoot }}`}
+                  ? gt`Goes in ${{ path: template || environment.newProjectsRoot }} on ${{ environment: environment.label }}`
+                  : gt`Goes in ${{ path: template || environment.newProjectsRoot }}`}
             </Text>
           ) : null}
           {machineRows}
@@ -1447,13 +1459,13 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 }
                 onPress={() => setPublishes((current) => !current)}
               />
-              {publishes && publishTargets.length > 1
+              {(publishes || newProjectUsesOwner(template)) && publishTargets.length > 1
                 ? publishTargets.map((target) => {
-                    const selected = target.definition.kind === publishTarget.definition.kind;
+                    const selected = target === publishTarget;
                     return (
                       <ListRow
-                        key={target.definition.kind}
-                        title={target.definition.label}
+                        key={newProjectTargetKey(target)}
+                        title={newProjectTargetLabel(target)}
                         icon={
                           <SourceControlIcon
                             icon={target.definition.icon}
@@ -1473,7 +1485,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                             />
                           ) : null
                         }
-                        onPress={() => setPublishKind(target.definition.kind)}
+                        onPress={() => setPublishKey(newProjectTargetKey(target))}
                       />
                     );
                   })
@@ -1482,7 +1494,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
           ) : null}
           <PrimaryActionButton
             label={gt`Create project`}
-            disabled={isSubmitting || trimmedName.length === 0}
+            disabled={loadingOwners || isSubmitting || trimmedName.length === 0}
             onPress={() => void submit()}
             loading={isSubmitting}
           />

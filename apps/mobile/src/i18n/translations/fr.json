@@ -1,4 +1,7 @@
 {
+  "fc0423e16d3c73fe": "Chemin des nouveaux projets",
+  "befecceedcde2f33": "Laissez ce champ vide pour utiliser le dossier par défaut. Utilisez {forge}, {owner} et {projectName} comme noms de dossier. Sans compte, {forge} et {owner} prennent la valeur « local ».",
+  "bfe26ebd9eb97d4f": "Par défaut",
   "20bcb51b72f81d18": "Charger quand même",
   "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "1cddd78588e82fc5": "Discussions",

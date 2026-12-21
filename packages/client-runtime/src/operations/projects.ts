@@ -21,7 +21,7 @@ import {
   isAbsolutePath,
   isExplicitRelativePath,
   isHostPath,
-  newProjectFolderName,
+  newProjectPath,
 } from "@t3tools/shared/path";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -348,8 +348,27 @@ export function getCloneDestinationPath(
   return `${base}${base.endsWith("\\") ? name.replaceAll("/", "\\") : name}`;
 }
 
-export function getNewProjectPathPreview(newProjectsRoot: string, name: string): string {
-  return getCloneDestinationPath(newProjectsRoot, newProjectFolderName(name));
+export function newProjectUsesOwner(template: string) {
+  return template.includes("{owner}") || template.includes("{forge}");
+}
+export function newProjectPlacement(target: NewProjectPublishTarget | null) {
+  return target
+    ? { forge: target.definition.kind, ...(target.owner ? { owner: target.owner } : {}) }
+    : {};
+}
+export function getNewProjectPathPreview(
+  root: string,
+  name: string,
+  template = "",
+  target: NewProjectPublishTarget | null = null,
+) {
+  return newProjectPath(root, template, { name, ...newProjectPlacement(target) });
+}
+export function newProjectTargetKey(target: NewProjectPublishTarget) {
+  return target.definition.kind + ":" + (target.owner ?? "");
+}
+export function newProjectTargetLabel(target: NewProjectPublishTarget) {
+  return target.owner ? target.definition.label + " · " + target.owner : target.definition.label;
 }
 
 export interface NewProjectPublishTarget {
@@ -371,15 +390,17 @@ export function getNewProjectPublishTargets(
     const placement = definition.newRepositoryOwner(
       provider ? Option.getOrNull(provider.auth.account) : null,
     );
-    return placement === null ? [] : [{ definition, owner: placement.owner }];
+    if (placement === null) return [];
+    const owners = new Set([placement.owner, ...(provider?.repositoryOwners ?? [])]);
+    return Array.from(owners, (owner) => ({ definition, owner }));
   });
 }
 
 export function getNewProjectPublishTarget(
   targets: ReadonlyArray<NewProjectPublishTarget>,
-  kind: SourceControlProviderKind | null,
+  key: string | null,
 ): NewProjectPublishTarget | null {
-  return targets.find((target) => target.definition.kind === kind) ?? targets[0] ?? null;
+  return targets.find((target) => newProjectTargetKey(target) === key) ?? targets[0] ?? null;
 }
 
 export function getNewProjectRepository(

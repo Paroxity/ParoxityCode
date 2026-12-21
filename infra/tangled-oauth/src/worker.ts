@@ -14,6 +14,8 @@ export interface Env {
 /** Tangled permissions; `SCOPE` in `packages/source-control-tangled` must ask for the same. */
 export const SCOPES = [
   "atproto",
+  "rpc:farm.tranquil.delegation.authorize?aud=*",
+  "rpc:farm.tranquil.delegation.listControlledAccounts?aud=*",
   "repo:org.tangled.repo.declaration",
   "rpc:org.tangled.temp.viewer.createToken?aud=*",
   "rpc:com.bad-example.pocket.getRecord?aud=did:web:tangled.org%23tangled_pocket",

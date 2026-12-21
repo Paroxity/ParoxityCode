@@ -1,4 +1,7 @@
 {
+  "fc0423e16d3c73fe": "Sökväg för nya projekt",
+  "befecceedcde2f33": "Lämna tomt för att använda standardmappen. Använd {forge}, {owner} och {projectName} som mappnamn. Utan konto får {forge} och {owner} värdet ”local”.",
+  "bfe26ebd9eb97d4f": "Standard",
   "20bcb51b72f81d18": "Läs in ändå",
   "ff043b6f11a3c75e": "Filen är för stor för att förhandsgranska.",
   "1cddd78588e82fc5": "Chattar",

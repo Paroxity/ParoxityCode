@@ -13,6 +13,7 @@ import {
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -37,6 +38,9 @@ const DEFAULT_RELAY_ORIGIN = "https://tangled-oauth.code.paroxity.net";
 /** Points the server at another relay, as one deployed to test the relay itself. */
 const RELAY_ORIGIN_ENV = "T3CODE_TANGLED_OAUTH_RELAY_URL";
 
+const delegated = Context.Reference<TangledOAuth.Session | null>("TangledAuth/delegated", {
+  defaultValue: () => null,
+});
 const KIND = SourceControlProviderKind.make("tangled");
 const HOST = "tangled.org";
 // The relay keeps a callback 15 minutes; give up before it does.
@@ -177,8 +181,13 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
       ),
     );
 
+  const activeSession = Effect.gen(function* () {
+    const session = yield* delegated;
+    return session ? Option.some(session) : (yield* stored).session;
+  });
+
   const viewer: TangledAuth["Service"]["viewer"] = Effect.gen(function* () {
-    const { session } = yield* stored;
+    const session = yield* activeSession;
     if (Option.isNone(session)) return Option.none<TangledViewer>();
     return Option.some({ did: session.value.did, handle: yield* handleOf(session.value.did) });
   }).pipe(Effect.withSpan("TangledAuth.viewer"));
@@ -190,7 +199,7 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
   const usableSession = (stale: string | null) =>
     refreshing.withPermits(1)(
       Effect.gen(function* () {
-        const current = (yield* stored).session;
+        const current = yield* activeSession;
         if (Option.isNone(current))
           return yield* new TangledAuthError({
             reason: "not-signed-in",
@@ -202,6 +211,7 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
           stale === null ? session.expiresAt - REFRESH_MARGIN > now : session.accessToken !== stale
         )
           return session;
+        if (yield* delegated) return yield* expired();
         const stillStored = (found: Option.Option<TangledOAuth.Session>) =>
           Option.isSome(found) &&
           found.value.did === session.did &&
@@ -296,8 +306,8 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
       ? Option.some({ uri: fields.uri, cid: fields.cid })
       : Option.none();
 
-  const viewerDid = stored.pipe(
-    Effect.map(({ session }) => Option.match(session, { onNone: () => "", onSome: (s) => s.did })),
+  const viewerDid = activeSession.pipe(
+    Effect.map((session) => Option.match(session, { onNone: () => "", onSome: (s) => s.did })),
   );
 
   const serviceAuth: TangledAuth["Service"]["serviceAuth"] = Effect.fn("TangledAuth.serviceAuth")(
@@ -551,10 +561,79 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
     },
   );
 
+  const delegationToken = (method: string) =>
+    serviceAuth({ aud: "did:web:org.tngl.sh", lxm: "farm.tranquil.delegation." + method });
+  const delegationError = (cause: TangledOAuth.OAuthError) =>
+    new TangledAuthError({ reason: "failed", detail: cause.detail, cause });
+  const accounts = Effect.gen(function* () {
+    const current = yield* activeSession;
+    if (
+      Option.isNone(current) ||
+      !current.value.scope.includes("rpc:farm.tranquil.delegation.listControlledAccounts?")
+    )
+      return [];
+    const token = yield* delegationToken("listControlledAccounts");
+    const result = yield* oauth.controlledAccounts(token).pipe(Effect.mapError(delegationError));
+    return result.accounts.filter(
+      (account) =>
+        isDid(account.did) &&
+        account.grantedScopes
+          .split(/\s+/u)
+          .some((scope) => scope === "rpc:*" || scope === "account:*?action=manage"),
+    );
+  });
+  const asOwner: TangledAuth["Service"]["asOwner"] = Effect.fn("TangledAuth.asOwner")(function* <
+    A,
+    E,
+    R,
+  >(owner: string, effect: Effect.Effect<A, E, R>) {
+    const personal = Option.getOrNull(yield* viewer);
+    if (
+      !personal ||
+      owner === personal.did ||
+      owner.toLowerCase() === personal.handle.toLowerCase()
+    )
+      return yield* effect;
+    const grant = (yield* accounts).find(
+      (account) => account.handle?.toLowerCase() === owner.toLowerCase() || account.did === owner,
+    );
+    const denied = new TangledAuthError({
+      reason: "denied",
+      detail: "No matching Tangled organization with write access.",
+    });
+    if (!grant) return yield* denied;
+    const doc = yield* resolveMiniDoc(grant.did).pipe(Effect.mapError(delegationError));
+    if (
+      doc.did !== grant.did ||
+      doc.pds?.replace(/\/+$/u, "") !== TangledOAuth.ORGANIZATION_PDS ||
+      (owner !== grant.did && owner.toLowerCase() !== doc.handle.toLowerCase())
+    )
+      return yield* denied;
+    const session = yield* oauth
+      .delegate({
+        did: grant.did,
+        controller: personal.did,
+        clientId,
+        redirectUri,
+        authorize: delegationToken("authorize").pipe(
+          Effect.mapError((cause) => new TangledOAuth.OAuthError({ detail: cause.detail, cause })),
+        ),
+      })
+      .pipe(Effect.mapError(delegationError));
+    return yield* Effect.provideService(effect, delegated, session);
+  });
   return TangledAuth.of({
+    asOwner,
+    organizations: accounts.pipe(
+      Effect.map((items) =>
+        items.flatMap((item) =>
+          item.handle && item.handle !== "handle.invalid" ? [item.handle] : [],
+        ),
+      ),
+    ),
     viewer,
-    readSession: stored.pipe(
-      Effect.map(({ session }) => {
+    readSession: activeSession.pipe(
+      Effect.map((session) => {
         if (Option.isNone(session)) return null;
         const { did, dpopKey, scope } = session.value;
         return scope.split(" ").includes("rpc:org.tangled.temp.viewer.createToken?aud=*")

@@ -604,7 +604,16 @@ export const makeWithPushFollowers = Effect.gen(function* () {
         return { nameWithOwner: path, ...repositoryGitUrls(repository, path) };
       },
     ),
-    createRepository,
+    listRepositoryOwners: auth.organizations.pipe(
+      Effect.mapError(fromApi("listRepositoryOwners", "")),
+    ),
+    createRepository: Effect.fn("TangledSourceControlProvider.publishAsOwner")((input) =>
+      auth.asOwner(input.repository.split("/")[0] ?? "", createRepository(input)).pipe(
+        Effect.catchTags({
+          TangledAuthError: (cause) => Effect.fail(fromApi("createRepository", input.cwd)(cause)),
+        }),
+      ),
+    ),
     getDefaultBranch: Effect.fn("TangledSourceControlProvider.getDefaultBranch")((input) =>
       resolveTarget("getDefaultBranch", input).pipe(
         Effect.map((repository) => repository.defaultBranch),

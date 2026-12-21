@@ -637,6 +637,20 @@ describe("GitHubSourceControlProvider writes", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("discovers organizations from the signed-in GitHub account", () =>
+    Effect.gen(function* () {
+      const gh = yield* makeProvider({
+        rest: (input) =>
+          Effect.sync(() => {
+            assert.strictEqual(input.path, "user/orgs?per_page=100&page=1");
+            return restResponse([{ login: "acme" }]);
+          }),
+      });
+      assert.ok(gh.listRepositoryOwners);
+      assert.deepStrictEqual(yield* gh.listRepositoryOwners, ["acme"]);
+    }),
+  );
+
   it.effect("looks up a bare repository name under the signed-in account on that host", () => {
     const requests: Array<string> = [];
     return Effect.gen(function* () {

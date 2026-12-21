@@ -20,6 +20,7 @@ import {
   getDefaultCloneUrl,
   getNewProjectPathPreview,
   getNewProjectPublishTarget,
+  newProjectUsesOwner,
   getNewProjectPublishTargets,
   getNewProjectRepository,
   getAddProjectInitialQuery,
@@ -56,7 +57,6 @@ import {
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
-  SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type Project,
   resolveEnvironmentMachineKind,
@@ -656,8 +656,7 @@ function OpenCommandPaletteDialog(props: {
     readonly sourcesEnvironmentId: EnvironmentId | null;
   } | null>(null);
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
-  const [newProjectPublishKind, setNewProjectPublishKind] =
-    useState<SourceControlProviderKind | null>(null);
+  const [newProjectPublishKey, setNewProjectPublishKey] = useState<string | null>(null);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
@@ -874,7 +873,7 @@ function OpenCommandPaletteDialog(props: {
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: browseEnvironmentId,
-          input: {},
+          input: newProjectFlow ? { includeOwners: true } : {},
         }),
   );
   const browseEnvironmentPlatform = getEnvironmentBrowsePlatform(
@@ -1282,7 +1281,7 @@ function OpenCommandPaletteDialog(props: {
     setAddProjectCloneFlow(null);
     setNewProjectFlow({ environmentId, sourcesEnvironmentId });
     setNewProjectPublishes(false);
-    setNewProjectPublishKind(null);
+    setNewProjectPublishKey(null);
     pushPaletteView({
       addonIcon: <FolderGit2Icon className={ADDON_ICON_CLASS} />,
       groups: [],
@@ -2514,12 +2513,14 @@ function OpenCommandPaletteDialog(props: {
         );
   const newProjectPublishTarget = getNewProjectPublishTarget(
     newProjectPublishTargets,
-    newProjectPublishKind,
+    newProjectPublishKey,
   );
+  const newProjectTemplate = browseEnvironment?.serverConfig?.settings.newProjectPathTemplate ?? "";
   const newProjectName = query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
+    !(newProjectUsesOwner(newProjectTemplate) && sourceControlDiscovery.isPending) &&
     !isCreatingNewProject &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
 
@@ -2536,6 +2537,7 @@ function OpenCommandPaletteDialog(props: {
         {
           environmentId: newProjectFlow.environmentId,
           name: newProjectName,
+          placement: newProjectTemplate ? newProjectPublishTarget : null,
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
         (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
@@ -2839,7 +2841,14 @@ function OpenCommandPaletteDialog(props: {
 
   const newProjectsRoot = newProjectFlow ? newProjectsRootFor(newProjectFlow.environmentId) : null;
   const newProjectPathPreview =
-    newProjectsRoot === null ? null : getNewProjectPathPreview(newProjectsRoot, newProjectName);
+    newProjectsRoot === null
+      ? null
+      : getNewProjectPathPreview(
+          newProjectsRoot,
+          newProjectName,
+          newProjectTemplate,
+          newProjectPublishTarget,
+        );
   const newProjectPublishToggleValue = "new-project:publish";
   const showExistingProjectSources = (environmentId: EnvironmentId) => {
     const sourcesEnvironmentId = newProjectFlow?.sourcesEnvironmentId ?? null;
@@ -2854,6 +2863,8 @@ function OpenCommandPaletteDialog(props: {
     startAddProjectSourceSelection(environmentId);
   };
   const switchNewProjectEnvironment = (environmentId: EnvironmentId) => {
+    setNewProjectPublishKey(null);
+    setNewProjectPublishes(false);
     setNewProjectFlow((flow) => (flow === null ? flow : { ...flow, environmentId }));
     setAddProjectEnvironmentId(environmentId);
   };
@@ -2950,8 +2961,8 @@ function OpenCommandPaletteDialog(props: {
                       <NewProjectPublishHostPicker
                         disabled={isCreatingNewProject}
                         targets={newProjectPublishTargets}
-                        value={newProjectPublishTarget.definition.kind}
-                        onValueChange={setNewProjectPublishKind}
+                        value={newProjectPublishTarget}
+                        onValueChange={setNewProjectPublishKey}
                       />
                     ) : null}
                     <span className="pointer-events-none flex">
@@ -3629,7 +3640,7 @@ function OpenCommandPaletteDialog(props: {
         <NewProjectSummary
           name={newProjectName}
           pathPreview={newProjectPathPreview}
-          projectsRoot={newProjectsRoot}
+          projectsRoot={newProjectTemplate || newProjectsRoot}
           environmentLabel={newProjectEnvironmentLabel}
         />
       ) : null}

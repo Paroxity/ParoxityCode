@@ -70,6 +70,7 @@ export class SourceControlDiscovery extends Context.Service<
   SourceControlDiscovery,
   {
     readonly discover: Effect.Effect<SourceControlDiscoveryResult>;
+    readonly discoverWithOwners: Effect.Effect<SourceControlDiscoveryResult>;
   }
 >()("t3/sourceControl/SourceControlDiscovery") {}
 
@@ -142,36 +143,52 @@ export const make = Effect.gen(function* () {
       );
   };
 
-  return SourceControlDiscovery.of({
-    discover: Effect.andThen(
-      refreshPath,
-      Effect.all(
-        {
-          versionControlSystems: Effect.all(
-            VCS_PROBES.map((entry) =>
-              Effect.flatMap(isExecutableOnPath(entry.executable), (found) =>
-                found
-                  ? probe(entry)
-                  : Effect.succeed({
-                      kind: entry.kind,
-                      label: entry.label,
-                      executable: entry.executable,
-                      implemented: entry.implemented,
-                      status: "missing" as const,
-                      version: Option.none<string>(),
-                      installHint: entry.installHint,
-                      detail: Option.none<string>(),
-                    }),
-              ),
-            ) as ReadonlyArray<Effect.Effect<VcsDiscoveryItem>>,
-            { concurrency: "unbounded" },
-          ),
-          sourceControlProviders: sourceControlProviders.discover,
-        },
-        { concurrency: "unbounded" },
-      ),
+  const discover = Effect.andThen(
+    refreshPath,
+    Effect.all(
+      {
+        versionControlSystems: Effect.all(
+          VCS_PROBES.map((entry) =>
+            Effect.flatMap(isExecutableOnPath(entry.executable), (found) =>
+              found
+                ? probe(entry)
+                : Effect.succeed({
+                    kind: entry.kind,
+                    label: entry.label,
+                    executable: entry.executable,
+                    implemented: entry.implemented,
+                    status: "missing" as const,
+                    version: Option.none<string>(),
+                    installHint: entry.installHint,
+                    detail: Option.none<string>(),
+                  }),
+            ),
+          ) as ReadonlyArray<Effect.Effect<VcsDiscoveryItem>>,
+          { concurrency: "unbounded" },
+        ),
+        sourceControlProviders: sourceControlProviders.discover,
+      },
+      { concurrency: "unbounded" },
     ),
+  );
+  const discoverWithOwners = Effect.gen(function* () {
+    const result = yield* discover;
+    const providers = yield* Effect.forEach(
+      result.sourceControlProviders,
+      (item) =>
+        item.auth.status !== "authenticated"
+          ? Effect.succeed(item)
+          : sourceControlProviders.get(item.kind).pipe(
+              Effect.flatMap((provider) => provider.listRepositoryOwners ?? Effect.succeed([])),
+              Effect.timeout(Duration.seconds(5)),
+              Effect.map((repositoryOwners) => ({ ...item, repositoryOwners })),
+              Effect.orElseSucceed(() => item),
+            ),
+      { concurrency: "unbounded" },
+    );
+    return { ...result, sourceControlProviders: providers };
   });
+  return SourceControlDiscovery.of({ discover, discoverWithOwners });
 });
 
 export const layer = Layer.effect(SourceControlDiscovery, make);

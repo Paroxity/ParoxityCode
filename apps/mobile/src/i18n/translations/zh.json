@@ -1,4 +1,7 @@
 {
+  "fc0423e16d3c73fe": "新项目路径",
+  "befecceedcde2f33": "留空以使用默认文件夹。可使用 {forge}、{owner} 和 {projectName} 作为文件夹名。没有账号时，{forge} 和 {owner} 均为“local”。",
+  "bfe26ebd9eb97d4f": "默认",
   "20bcb51b72f81d18": "仍要加载",
   "ff043b6f11a3c75e": "此文件太大，无法预览。",
   "1cddd78588e82fc5": "聊天",

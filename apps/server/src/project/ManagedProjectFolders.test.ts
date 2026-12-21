@@ -72,6 +72,7 @@ const layerEnrichment = ProjectEnrichmentService.layer.pipe(
 const layerRealGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
 
 interface HarnessOptions {
+  readonly template?: (baseDir: string) => string;
   readonly vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>;
   readonly git?: typeof layerRealGit;
   readonly registry?: Layer.Layer<VcsDriverRegistry.VcsDriverRegistry>;
@@ -96,7 +97,9 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess, options?.registry)),
     Layer.provideMerge(options?.git ?? layerRealGit),
     Layer.provideMerge(SqlitePersistence.layerMemory),
-    Layer.provideMerge(ServerSettings.layerTest()),
+    Layer.provideMerge(
+      ServerSettings.layerTest({ newProjectPathTemplate: options?.template?.(baseDir) ?? "" }),
+    ),
     Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -434,6 +437,30 @@ const TEST_IDENTITY = {
 
 const gitOutput = (cwd: string, args: ReadonlyArray<string>) =>
   git(cwd, args).pipe(Effect.map((result) => result.stdout.trim()));
+
+it.effect("creates a repository in the configured owner namespace", () =>
+  withScratch(
+    ({ baseDir }) =>
+      withGitEnv(
+        TEST_IDENTITY,
+        Effect.gen(function* () {
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          const path = yield* Path.Path;
+          const project = yield* folders.createNamedProject({
+            name: "New Tool",
+            owner: "Paroxity",
+            forge: "github",
+          });
+          assert.equal(project.workspaceRoot, path.join(baseDir, "git", "Paroxity", "new-tool"));
+          assert.equal(
+            yield* gitOutput(project.workspaceRoot, ["rev-parse", "--is-inside-work-tree"]),
+            "true",
+          );
+        }),
+      ),
+    { template: (baseDir) => `${baseDir}/git/{owner}/{projectName}` },
+  ),
+);
 
 it.effect("starts a named project as a committed repository, and suffixes a taken name", () =>
   withScratch(({ baseDir }) =>

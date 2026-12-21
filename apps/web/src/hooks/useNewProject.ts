@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   getNewProjectRepository,
+  newProjectPlacement,
   type NewProjectPublishTarget,
 } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -75,13 +76,14 @@ export function useNewProject() {
     input: {
       readonly environmentId: EnvironmentId;
       readonly name: string;
+      readonly placement: NewProjectPublishTarget | null;
       readonly publishTo: NewProjectPublishTarget | null;
     },
     openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
   ): Promise<boolean> => {
     const result = await createNew({
       environmentId: input.environmentId,
-      input: { name: input.name },
+      input: { name: input.name, ...newProjectPlacement(input.placement) },
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {

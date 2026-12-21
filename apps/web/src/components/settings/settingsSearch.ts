@@ -1006,6 +1006,16 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "new-project-path",
+    title: msg("New project path"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("New projects"),
+      msg("ghq clone destination host owner repository root layout"),
+    ],
+  },
+  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",

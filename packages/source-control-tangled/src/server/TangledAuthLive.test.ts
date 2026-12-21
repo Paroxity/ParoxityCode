@@ -18,6 +18,7 @@ import { TangledAuth } from "./TangledAuth.ts";
 import * as TangledAuthLive from "./TangledAuthLive.ts";
 import * as TangledOAuth from "./TangledOAuth.ts";
 
+const ORG = "did:plc:bszazhqi6awopjhatmhcvqsr";
 const DID = "did:plc:aszazhqi6awopjhatmhcvqsr";
 const RELAY = "https://relay.example";
 const PDS = "https://pds.example";
@@ -63,6 +64,7 @@ const sha256 = (value: string) =>
  */
 function fakeWorld(
   options: {
+    readonly controller?: string;
     readonly pds?: string;
     /** What the token endpoint answers a refresh with. */
     readonly refresh?: "ok" | "invalid_grant";
@@ -83,13 +85,75 @@ function fakeWorld(
     nonceSent.add(url.origin);
     return true;
   };
+  let organizationState = "";
   const answer = (request: Seen): Response => {
     const { url, method, headers, form } = request;
     if (url.origin === "https://api.tangled.org") {
       const identifier = url.searchParams.get("identifier");
+      if (identifier === ORG)
+        return reply(200, { did: ORG, handle: "team.example", pds: TangledOAuth.ORGANIZATION_PDS });
       return identifier === DID || identifier === "kaeden.codes"
         ? reply(200, { did: DID, handle: "kaeden.codes", pds: options.pds ?? PDS })
         : reply(404, { error: "NotFound" });
+    }
+    if (url.origin === TangledOAuth.ORGANIZATION_PDS) {
+      const origin = url.origin;
+      switch (url.pathname) {
+        case "/xrpc/_delegation.listControlledAccounts":
+          expect(headers.authorization).toBe("Bearer service-for-access-0");
+          return reply(200, {
+            accounts: [
+              { did: ORG, handle: "team.example", grantedScopes: "atproto rpc:*" },
+              { did: DID, handle: "readonly.example", grantedScopes: "atproto" },
+            ],
+          });
+        case "/.well-known/oauth-authorization-server":
+          return reply(200, {
+            issuer: origin,
+            authorization_endpoint: origin + "/oauth/authorize",
+            token_endpoint: origin + "/oauth/token",
+            pushed_authorization_request_endpoint: origin + "/oauth/par",
+          });
+        case "/oauth/par":
+          expect(form.get("login_hint")).toBe(ORG);
+          expect(form.get("scope")).not.toContain("delegation");
+          organizationState = form.get("state") ?? "";
+          return reply(201, { request_uri: "urn:org" });
+        case "/oauth/delegation/auth-token":
+          expect(headers.authorization).toBe("Bearer service-for-access-0");
+          expect(request.json).toEqual({ request_uri: "urn:org", delegated_did: ORG });
+          return reply(200, { success: true });
+        case "/oauth/authorize/consent":
+          if (method === "GET")
+            return reply(200, {
+              scopes: [
+                { scope: "atproto" },
+                { scope: "account:*?action=manage" },
+                { scope: "repo:org.tangled.repo.declaration", restricted: true },
+              ],
+            });
+          expect(request.json).toEqual({
+            request_uri: "urn:org",
+            approved_scopes: ["atproto"],
+            remember: false,
+          });
+          return reply(200, {
+            redirect_uri: RELAY + "/tangled/callback?code=org-code&state=" + organizationState,
+          });
+        case "/oauth/token":
+          expect(form.get("code")).toBe("org-code");
+          return reply(200, {
+            access_token:
+              "header." +
+              Buffer.from(JSON.stringify({ act: { sub: options.controller ?? DID } })).toString(
+                "base64url",
+              ) +
+              ".signature",
+            token_type: "DPoP",
+            scope: "atproto",
+            sub: ORG,
+          });
+      }
     }
     if (url.origin === RELAY) {
       if (method === "POST" && url.pathname === "/tangled/start") {
@@ -358,6 +422,28 @@ describe("TangledAuthLive sign-in", () => {
 });
 
 describe("TangledAuthLive session", () => {
+  it.effect("scopes a writable organization to one operation and keeps the personal session", () =>
+    Effect.gen(function* () {
+      const auth = yield* TangledAuth;
+      const before = yield* storedSession;
+      expect(yield* auth.organizations).toEqual(["team.example"]);
+      expect((yield* Effect.flip(auth.asOwner("readonly.example", Effect.void))).reason).toBe(
+        "denied",
+      );
+      expect(yield* auth.asOwner("team.example", auth.viewer)).toEqual(
+        Option.some({ did: ORG, handle: "team.example" }),
+      );
+      expect(yield* auth.viewer).toEqual(Option.some({ did: DID, handle: "kaeden.codes" }));
+      expect(yield* storedSession).toEqual(before);
+    }).pipe(Effect.provide(harness({ signIns: signedIn() }).layer)),
+  );
+  it.effect("rejects a delegated token issued to a different controller", () =>
+    Effect.gen(function* () {
+      const auth = yield* TangledAuth;
+      const error = yield* Effect.flip(auth.asOwner("team.example", Effect.void));
+      expect(error.detail).toContain("controller did not match");
+    }).pipe(Effect.provide(harness({ signIns: signedIn(), controller: ORG }).layer)),
+  );
   it.effect("names the stored session's account", () =>
     Effect.gen(function* () {
       const auth = yield* TangledAuth;
