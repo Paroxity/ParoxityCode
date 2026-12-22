@@ -1008,7 +1008,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "new-project-path",
     title: msg("New project path"),
-    to: "/settings/threads",
+    to: "/settings/projects",
     scope: "environment-defaults",
     searchTerms: [
       msg("New projects"),
@@ -1018,14 +1018,14 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
-    to: "/settings/threads",
+    to: "/settings/projects",
     scope: "environment-defaults",
     searchTerms: [msg("New projects"), msg("base directory folder browser path home")],
   },
   {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
-    to: "/settings/threads",
+    to: "/settings/projects",
     scope: "environment-defaults",
     searchTerms: [
       msg("New projects"),
@@ -1735,6 +1735,7 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
   ["/settings/beta", "/settings/labs"],
 ]);
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+  "/settings/threads",
   "/settings/general",
   "/settings/appearance",
   "/settings/source-control",
@@ -1745,6 +1746,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
   ["authorized-clients", "/settings/access"],
   ["text-generation", "/settings/threads"],
+  ["new-projects", "/settings/projects"],
   ["about", "/settings/about"],
 ]);
 

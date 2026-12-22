@@ -10,10 +10,13 @@ import type {
   VcsDriverKind,
   VcsDiscoveryItem,
 } from "@t3tools/contracts";
+import { EnvironmentScopeMenu } from "./SettingsScopeSentence";
+import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { cn } from "../../lib/utils";
+import { useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -457,12 +460,16 @@ function EmptySourceControlDiscovery({
 export function SourceControlSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const { scope, environment, connectedEnvironments } = useSettingsScope();
+  const { search, selectScope, groups, environment } = useSettingsScope();
+  const { environments } = useEnvironments();
 
   const environmentId =
     environment?.connection.phase === "connected" ? environment.environmentId : null;
-  const aggregate = scope.environmentIds.length !== 1 && connectedEnvironments.length > 1;
-  const environmentSuffix = aggregate && environment ? ` · ${environment.label}` : "";
+  const aggregate = !search.machine && environments.length > 1;
+  const environmentSuffix =
+    aggregate && environment
+      ? ` · ${settingsScopeEnvironmentLabel(environment, environments)}`
+      : "";
   const discovery = useEnvironmentQuery(
     environmentId === null
       ? null
@@ -501,6 +508,21 @@ export function SourceControlSettingsPanel() {
   const hostSettingsPanel = (item: SourceControlProviderDiscoveryItem) => {
     const definition = sourceControlClients.find(item.kind);
     if (!definition?.settings || environmentId === null) return undefined;
+    const accessTarget =
+      environments.length > 1 ? (
+        <div className="mb-3 flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+          <span>
+            <T>Showing access for</T>
+          </span>
+          <EnvironmentScopeMenu
+            value={{ ...search, machine: environmentId }}
+            environments={environments}
+            groups={groups}
+            singleEnvironment
+            onChange={selectScope}
+          />
+        </div>
+      ) : null;
     const { credentials } = definition;
     const appSignIn =
       definition.appSignIn && item.appSignIn === true ? (
@@ -516,6 +538,7 @@ export function SourceControlSettingsPanel() {
     if (credentials) {
       return (
         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+          {accessTarget}
           <div className="grid gap-6">
             {appSignIn}
             {appSignIn !== null ? (
@@ -556,6 +579,7 @@ export function SourceControlSettingsPanel() {
     );
     return (
       <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+        {accessTarget}
         {appSignIn === null ? (
           hostSettings
         ) : (
@@ -605,7 +629,9 @@ export function SourceControlSettingsPanel() {
             title={`${gt`Version Control`}${environmentSuffix}`}
             headerAction={scanButton}
           />
-          <SourceControlSectionSkeleton title={gt`Source control providers`} />
+          <SourceControlSectionSkeleton
+            title={`${gt`Source control providers`}${environmentSuffix}`}
+          />
         </>
       ) : hasDiscoveryItems ? (
         <>
@@ -624,11 +650,7 @@ export function SourceControlSettingsPanel() {
           {result.sourceControlProviders.length > 0 ? (
             <SettingsSection
               id={hasVersionControlSystems ? undefined : searchableSetting("source-control").id}
-              title={
-                hasVersionControlSystems
-                  ? gt`Source control providers`
-                  : `${gt`Source control providers`}${environmentSuffix}`
-              }
+              title={`${gt`Source control providers`}${environmentSuffix}`}
               headerAction={hasVersionControlSystems ? null : scanButton}
             >
               {result.sourceControlProviders.map((item) => (

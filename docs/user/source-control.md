@@ -4,6 +4,8 @@ T3 Code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps,
 
 ## Connect an account
 
+Sign in separately for each environment, even when Settings shows **All environments**. On desktop and web, expand the provider and use **Showing access for** to select the machine that hosts your project.
+
 Install Git and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
 
 | Host                               | Setup                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -35,8 +37,8 @@ Open **Settings → Source control & issues**, expand **Tangled**, and sign in w
 ## Start, clone, or publish a project
 
 - **New project** initializes a Git repository with a README, icon, and first commit. Open it from the command palette (`Cmd/Ctrl+K`) or **Add Project**. Choose a host and owner to publish under your account or an organization. For Tangled organizations, sign out and back in once to grant delegation access.
-- **New project path** in **Settings → Threads** (**Source control & issues** on mobile) changes where the selected environment creates projects. Leave it blank for the usual `~/.t3/projects/<slug>`. Use `~/git/{owner}/{projectName}` to group by account or organization, or `~/git/{forge}/{owner}/{projectName}` to separate hosts too. Use each variable as a folder name. The project folder is added automatically if omitted. The selected owner applies even when publishing is off. Without an account, the owner and forge default to `local`.
-- **Clone**: Use **Add Project** to pick a host (enable non-GitHub hosts in **Settings → Source control & issues**) or paste a Git URL or web page URL. Cloning runs in the background so you can draft your first prompt immediately; falls back to HTTPS if SSH auth fails, and to SSH if GitHub HTTPS auth fails. Enable **Clone into host folders** (**Settings → Threads**, or **Source control** on mobile) for `ghq`-style `<host>/<owner>/<repo>` paths.
+- **New project path** in **Settings → Projects** (**Source control & issues** on mobile) changes where the selected environment creates projects. Leave it blank for the usual `~/.t3/projects/<slug>`. Use `~/git/{owner}/{projectName}` to group by account or organization, or `~/git/{forge}/{owner}/{projectName}` to separate hosts too. Use each variable as a folder name. The project folder is added automatically if omitted. The selected owner applies even when publishing is off. Without an account, the owner and forge default to `local`.
+- **Clone**: Use **Add Project** to pick a host (enable non-GitHub hosts in **Settings → Source control & issues**) or paste a Git URL or web page URL. Cloning runs in the background so you can draft your first prompt immediately; falls back to HTTPS if SSH auth fails, and to SSH if GitHub HTTPS auth fails. Enable **Clone into host folders** (**Settings → Projects**, or **Source control** on mobile) for `ghq`-style `<host>/<owner>/<repo>` paths.
 - **Publish**: For a local repo without a remote, **Publish Repository** creates the remote, adds `origin`, and pushes commits.
 
 ## Review turn changes
