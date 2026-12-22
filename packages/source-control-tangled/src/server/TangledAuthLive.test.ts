@@ -452,6 +452,18 @@ describe("TangledAuthLive session", () => {
     }).pipe(Effect.provide(harness({ signIns: signedIn() }).layer)),
   );
 
+  it.effect("recognizes a percent-encoded wildcard audience for private reads", () =>
+    Effect.gen(function* () {
+      const auth = yield* TangledAuth;
+      expect(yield* auth.readSession).toMatch(/^did:plc:/u);
+    }).pipe(
+      Effect.provide(
+        harness({ signIns: signedIn({ scope: TangledOAuth.SCOPE.replaceAll("aud=*", "aud=%2A") }) })
+          .layer,
+      ),
+    ),
+  );
+
   it.effect("reads a session the old OAuth library saved as signed out", () =>
     Effect.gen(function* () {
       const auth = yield* TangledAuth;

@@ -388,9 +388,11 @@ export const makeWithPushFollowers = Effect.gen(function* () {
     Effect.fn("TangledSourceControlProvider.createRepository")(function* (input) {
       const operation = "createRepository";
       const refuse = (detail: string) => error(operation, input.cwd, detail);
+      const requireSignIn = (userFacingDetail: string) =>
+        error(operation, input.cwd, userFacingDetail, { userFacingDetail });
       const isPrivate = input.visibility === "private";
       const viewer = Option.getOrNull(yield* auth.viewer);
-      if (viewer === null) return yield* refuse(SIGN_IN_HINT);
+      if (viewer === null) return yield* requireSignIn(SIGN_IN_HINT);
       const configured = yield* host.settings.get.pipe(
         Effect.map(
           (saved) =>
@@ -419,8 +421,8 @@ export const makeWithPushFollowers = Effect.gen(function* () {
       const slot = { collection: TangledApi.COLLECTION.declaration, rkey: name.toLowerCase() };
       const session = yield* auth.readSession;
       if (isPrivate && session === null)
-        return yield* refuse(
-          "Sign out of Tangled and sign in again to grant private repository access.",
+        return yield* requireSignIn(
+          "In Settings, select the environment hosting this project. Under Source control & issues → Tangled, sign out and sign in again to grant private repository access.",
         );
       const claimed = isPrivate
         ? yield* api.resolveRepository({ kind: "named", owner: viewer.handle, name }).pipe(

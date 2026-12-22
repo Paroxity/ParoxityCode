@@ -4,6 +4,7 @@ import {
   SourceControlProviderKind,
   type RepositoryIdentity,
 } from "@t3tools/contracts";
+import { userFacingSourceControlDetail } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -581,6 +582,7 @@ describe("TangledSourceControlProvider", () => {
       return Effect.gen(function* () {
         const failure = yield* createRepository("private").pipe(Effect.flip);
         assert.include(failure.detail, "sign in again");
+        assert.strictEqual(userFacingSourceControlDetail(failure.cause), failure.detail);
         assert.deepStrictEqual(fake.requests, []);
       }).pipe(Effect.provide(layerFor(fake)));
     });

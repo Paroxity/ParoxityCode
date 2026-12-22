@@ -636,7 +636,11 @@ export const make = Effect.fn("TangledAuth.make")(function* (options: {
       Effect.map((session) => {
         if (Option.isNone(session)) return null;
         const { did, dpopKey, scope } = session.value;
-        return scope.split(" ").includes("rpc:org.tangled.temp.viewer.createToken?aud=*")
+        return scope
+          .split(/\s+/u)
+          .some((grant) =>
+            /^rpc:org\.tangled\.temp\.viewer\.createToken\?aud=(?:\*|%2[Aa])$/u.test(grant),
+          )
           ? `${did}:${dpopKey.x}`
           : null;
       }),
