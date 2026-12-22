@@ -190,6 +190,16 @@ export const settings = makeProviderSettingsSchema({
 });
 export type TangledSettings = typeof settings.Type;
 
+export const repositoryWebUrl = (nameWithOwner: string) =>
+  `https://${TANGLED_WEB_HOST}/${nameWithOwner}`;
+
+function repositoryPage(repository: string, webUrl?: string): string | null {
+  const named = webUrl ? parseTangledRepositoryPath(URL.parse(webUrl)?.pathname ?? "") : null;
+  if (named?.kind === "named") return repositoryWebUrl(`${named.owner}/${named.name}`);
+  // A repo DID alone has no web route.
+  return repository.includes("/") ? repositoryWebUrl(repository) : null;
+}
+
 export const definition = defineSourceControl({
   kind: KIND,
   label: "Tangled",
@@ -217,16 +227,17 @@ export const definition = defineSourceControl({
   // Pushing over HTTPS needs a credential helper minting tokens; SSH needs only a key.
   defaultCloneTransport: "ssh",
   sshKeysUrl: "https://tangled.org/settings/keys",
+  repositoryWebUrl,
   changeRequestUrl: ({ repository, number, webUrl }) => {
     if (!Number.isSafeInteger(number) || number < 1) return null;
-    if (webUrl) return changeRequestUrlBelow(webUrl, `pulls/${number}`);
-    // A repo DID has no web route of its own below it.
-    return repository.includes("/")
-      ? `https://${TANGLED_WEB_HOST}/${repository}/pulls/${number}`
-      : null;
+    const page = repositoryPage(repository, webUrl);
+    return page ? changeRequestUrlBelow(page, `pulls/${number}`) : null;
   },
   parseChangeRequestUrl,
-  commitUrl: (input) => buildCommitUrl({ ...input, host: TANGLED_WEB_HOST }, "commit"),
+  commitUrl: (input) => {
+    const page = repositoryPage(input.repository, input.webUrl);
+    return page ? buildCommitUrl({ ...input, webUrl: page }, "commit") : null;
+  },
   parseCommitUrl,
   changeRequestUrlFromReferenceAutolink: () => null,
   changeRequestActions: new Set(["close", "reopen", "merge", "resubmit"] as const),

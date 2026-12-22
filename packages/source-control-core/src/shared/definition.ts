@@ -301,6 +301,8 @@ export interface SourceControlDefinition {
    * refused push sends the user here instead of suggesting HTTPS.
    */
   readonly sshKeysUrl?: string;
+  /** Browser destination when the HTTPS clone URL points to a separate Git server. */
+  readonly repositoryWebUrl?: (nameWithOwner: string) => string;
   readonly changeRequestUrl: (input: ChangeRequestUrlInput) => string | null;
   readonly commitUrl?: (input: CommitUrlInput) => string | null;
   /** `known` is set when the caller already knows this host serves the URL's repository. */

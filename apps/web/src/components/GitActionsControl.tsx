@@ -946,7 +946,10 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   size="sm"
                   className="w-full"
                   onClick={() => {
-                    void openLink(publishResult.repository.url).catch(() => undefined);
+                    const { nameWithOwner, url } = publishResult.repository;
+                    void openLink(
+                      publishedProvider.definition.repositoryWebUrl?.(nameWithOwner) ?? url,
+                    ).catch(() => undefined);
                   }}
                 >
                   <T>

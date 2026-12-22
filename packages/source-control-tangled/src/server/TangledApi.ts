@@ -13,7 +13,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import {
   isDid,
-  TANGLED_WEB_HOST,
+  repositoryWebUrl,
   tangledRepositoryKey,
   type TangledRepositoryRef,
 } from "../shared/definition.ts";
@@ -277,7 +277,7 @@ export const repositoryKey = (repository: TangledRepository) =>
   tangledRepositoryKey({ kind: "repo-did", repoDid: repository.repoDid });
 
 export const webUrl = (repository: TangledRepository) =>
-  `https://${TANGLED_WEB_HOST}/${repositoryPath(repository)}`;
+  repositoryWebUrl(repositoryPath(repository));
 
 export const pullRequestUrl = (repository: TangledRepository, number: number) =>
   `${webUrl(repository)}/pulls/${number}`;

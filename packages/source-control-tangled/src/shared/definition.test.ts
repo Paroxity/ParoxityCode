@@ -120,6 +120,20 @@ describe("Tangled pull request URLs", () => {
     expect(parse(url)).toBeNull();
   });
 
+  it("keeps repository, pull request and commit links off the Git knot", () => {
+    const repository = "kaeden.codes/Demo";
+    const page = "https://tangled.org/kaeden.codes/Demo";
+    const knot = {
+      host: "knot.kaeden.codes",
+      repository,
+      webUrl: `https://knot.kaeden.codes/${REPO_DID}`,
+    };
+    const sha = "a".repeat(40);
+    expect(definition.repositoryWebUrl(repository)).toBe(page);
+    expect(definition.changeRequestUrl({ ...knot, number: 8 })).toBe(`${page}/pulls/8`);
+    expect(definition.commitUrl({ ...knot, sha })).toBe(`${page}/commit/${sha}`);
+  });
+
   it("builds pull request and commit URLs on the web host", () => {
     expect(
       definition.changeRequestUrl({
