@@ -6,6 +6,8 @@ export const CODE_BLOCK_LANGUAGES = [
   { id: "", label: msg("Plain text") },
   { id: "asm", label: msg("Assembly") },
   { id: "bash", label: "Bash" },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- code language name
+  { id: "blood", label: "Blood" },
   { id: "c", label: "C" },
   { id: "cpp", label: "C++" },
   { id: "csharp", label: "C#" },

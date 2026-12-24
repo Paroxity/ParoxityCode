@@ -146,6 +146,13 @@
       "sourceUrl": "https://github.com/ghostty-org/ghostty"
     },
     {
+      "bundles": ["android", "assets", "ios", "mobile", "web"],
+      "license": "MIT",
+      "name": "Blood TextMate grammar",
+      "noticeFile": "apps/mobile/modules/t3-highlights/cpp/blood_lexer.LICENSE",
+      "sourceUrl": "https://github.com/anomalyco/blood"
+    },
+    {
       "bundles": ["assets", "web"],
       "license": "MIT",
       "name": "Symbols Nerd Font Mono",

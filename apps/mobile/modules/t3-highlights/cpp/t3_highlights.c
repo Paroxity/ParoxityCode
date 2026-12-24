@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "blood_line_records.h"
 #include "highlights.h"
 #include "wasm-rt-impl.h"
 
@@ -100,6 +101,7 @@ int64_t t3_highlights_tokenize(const uint8_t* source, size_t length, uint8_t lan
                                const uint32_t** records) {
   *records = NULL;
   if (length > UINT32_MAX - WASM_DEFAULT_PAGE_SIZE * 2) return -1;
+  if (language == T3_HIGHLIGHTS_BLOOD) return blood_line_records(source, length, records);
 
   if (instantiated && w2c_highlights_memory(&instance)->pages > RESET_AFTER_PAGES &&
       length <= WASM_DEFAULT_PAGE_SIZE) {

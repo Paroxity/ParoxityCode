@@ -113,6 +113,14 @@ export const NITRO_LICENSES: ReadonlyArray<LicenseEntry> = [
     noticeText: mitNotice("Copyright (c) Max Brunsfeld and tree-sitter contributors"),
   },
   {
+    key: "blood-textmate",
+    name: "Blood TextMate grammar (adapted as the Blood lexer)",
+    version: "0.1.0",
+    license: "MIT",
+    source: "https://github.com/anomalyco/blood",
+    noticeText: mitNotice("Copyright (c) 2026 Anomaly"),
+  },
+  {
     key: "apple-speech-t3voice",
     name: "Apple Speech engine (adapted from @react-native-ai/apple)",
     version: msg`vendored in ${{ module: "T3Voice" }}`,

@@ -18,6 +18,9 @@ setCustomExtension("xslt", "xml");
 setCustomExtension("cu", "cuda");
 setCustomExtension("cuh", "cuda");
 
+// Blood (package.blood and workspace.blood too) has a T3 lexer: web registers it, mobile builds it in.
+setCustomExtension("blood", "blood");
+
 // Extensions are matched case-sensitively, so MAIN.PY or DATA.JSON would show as plain text.
 const knownExtensions = { ...EXTENSION_TO_FILE_FORMAT, ...getCustomExtensionsMap() };
 for (const [extension, language] of Object.entries(knownExtensions)) {

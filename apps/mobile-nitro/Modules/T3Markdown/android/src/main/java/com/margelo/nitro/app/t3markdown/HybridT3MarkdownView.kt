@@ -1758,7 +1758,7 @@ private constructor(
     private fun languageName(hint: String): String = LANGUAGE_NAMES[hint.lowercase(Locale.ROOT)] ?: hint
 
     private val LANGUAGE_NAMES = mapOf(
-      "bash" to "Bash", "c" to "C", "cc" to "C++", "cpp" to "C++", "cs" to "C#", "csharp" to "C#",
+      "bash" to "Bash", "blood" to "Blood", "c" to "C", "cc" to "C++", "cpp" to "C++", "cs" to "C#", "csharp" to "C#",
       "css" to "CSS", "cxx" to "C++", "dockerfile" to "Dockerfile", "go" to "Go", "golang" to "Go",
       "graphql" to "GraphQL", "html" to "HTML", "java" to "Java", "javascript" to "JavaScript",
       "js" to "JavaScript", "json" to "JSON", "jsx" to "JSX", "markdown" to "Markdown",
@@ -1777,6 +1777,8 @@ private constructor(
 
     private val FENCE_LANGUAGE_IDS = mapOf(
       "bash" to 11, "sh" to 11, "shell" to 11, "zsh" to 11,
+      // T3_HIGHLIGHTS_BLOOD in t3_highlights.h.
+      "blood" to 255,
       "c" to 16, "h" to 16,
       "cmake" to 19,
       "c++" to 25, "cc" to 25, "cpp" to 25, "cxx" to 25, "hpp" to 25,

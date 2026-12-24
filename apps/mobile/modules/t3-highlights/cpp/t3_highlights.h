@@ -8,12 +8,15 @@
 extern "C" {
 #endif
 
+/** The language ID of blood_lexer.h, above the IDs @pierre/highlights assigns. */
+#define T3_HIGHLIGHTS_BLOOD 255
+
 /**
- * Lexes UTF-8 `source` with @pierre/highlights language `language` and points
- * `records` at `(endUtf16, tokenId)` pairs. A token ID of UINT32_MAX ends a
- * line, and its end value is where the next line starts. The records stay
- * valid until the next call. Returns the number of uint32 values, or -1 when
- * the lexer could not run.
+ * Lexes UTF-8 `source` with @pierre/highlights language `language`, or
+ * T3_HIGHLIGHTS_BLOOD, and points `records` at `(endUtf16, tokenId)` pairs. A
+ * token ID of UINT32_MAX ends a line, and its end value is where the next line
+ * starts. The records stay valid until the next call. Returns the number of
+ * uint32 values, or -1 when the lexer could not run.
  *
  * Not thread-safe: callers serialize access.
  */
