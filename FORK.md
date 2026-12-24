@@ -10,7 +10,7 @@ This fork is an upstream T3 Code release plus Jujutsu (jj) support and a Tangled
 git log --oneline --no-merges $(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*.*.1[0-9][0-9][0-9][0-9]' --exclude '*-preview.*' paroxity/stable)..paroxity/stable
 ```
 
-The fork's commits fall into three parts:
+The fork's commits fall into four parts:
 
 - **jj support.** It is a port of the community jj stack, upstream PRs #20749 to #20756, which upstream closed unmerged for lack of maintainer approval.
   - Colocated jj repos (`.jj` next to `.git`) use jj for checkpoints, diffs, status, workspaces, commit, push, and pull requests.
@@ -20,6 +20,8 @@ The fork's commits fall into three parts:
   - Sign-in is atproto OAuth as a public client (PKCE, PAR and DPoP-bound tokens, no client secret) through a relay Worker at `tangled-oauth.code.paroxity.net` (`infra/tangled-oauth`). The relay serves the client metadata and holds each sign-in's callback: the server files the sign-in's `state` first and gets a poll token back, and only that token collects the callback. Deploy it with `pnpm exec alchemy deploy --stage prod` from `infra/tangled-oauth`. `T3CODE_TANGLED_OAUTH_RELAY_URL` points a server at another relay.
   - PDSes cap a public client's sessions at about two weeks, so the Tangled sign-in lapses that often. Sessions the old confidential client saved read as signed out after an upgrade, so each server signs in again once.
   - Pull requests have rounds. Pushing a branch with an open Tangled pull request submits a new round, and the review picker shows each round and what changed since an earlier one. The rounds picker works with any host that reports rounds.
+- **Blood highlighting.** `@pierre/highlights` has no lexer for [Blood](https://blood-lang.org), so the fork has one: `apps/mobile/modules/t3-highlights/cpp/blood_lexer.h`, compiled into the mobile apps and, as WebAssembly, registered on web.
+  - Web needs `@pierre/highlights` 0.7.0 and the custom lexer hunks in the `@pierre/diffs` patch, which backport `registerCustomLanguage(…, "highlights")`. When upstream moves to `@pierre/diffs` 1.7.3 or newer, drop those hunks and the `@pierre/diffs>@pierre/highlights` override.
 - **Release plumbing.**
   - `CLI_RELEASE_REPOSITORY` points at this fork.
   - `.github/workflows/fork-release.yml` builds releases.

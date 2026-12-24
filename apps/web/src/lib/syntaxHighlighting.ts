@@ -1,6 +1,7 @@
 import "@t3tools/client-runtime/highlighting-extensions";
 import {
   getSharedHighlighter,
+  registerCustomLanguage,
   type DiffsHighlighter,
   type HighlighterTypes,
   type SupportedLanguages,
@@ -14,6 +15,8 @@ import { DIFF_THEME_NAMES } from "./diffRendering";
  * type can be active per thread, so every creation site must pass this value.
  */
 export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
+
+registerCustomLanguage("blood", () => import("./bloodLanguage"), [], "highlights");
 
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 

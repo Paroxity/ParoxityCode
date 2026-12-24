@@ -3,9 +3,12 @@ import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFile
 
 import { HIGHLIGHTS_LANGUAGE_IDS } from "./highlights.generated.ts";
 
+// T3_HIGHLIGHTS_BLOOD in t3_highlights.h, a lexer @pierre/highlights does not have.
+const LANGUAGE_IDS: Readonly<Record<string, number>> = { ...HIGHLIGHTS_LANGUAGE_IDS, blood: 255 };
+
 /** The native lexer ID for a @pierre/highlights language name, or 0 (plain text). */
 export function highlightLanguageId(language: string): number {
-  return Object.hasOwn(HIGHLIGHTS_LANGUAGE_IDS, language) ? HIGHLIGHTS_LANGUAGE_IDS[language]! : 0;
+  return Object.hasOwn(LANGUAGE_IDS, language) ? LANGUAGE_IDS[language]! : 0;
 }
 
 /** A @pierre/highlights language for a fence language or file path, or `text`. */

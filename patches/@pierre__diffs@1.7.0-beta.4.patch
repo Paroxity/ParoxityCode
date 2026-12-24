@@ -359,6 +359,145 @@ index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea
  	}
  	/**
  	* Re-measure the '0' character width against the font that is loaded right
+diff --git a/dist/highlighter/backends/highlights.js b/dist/highlighter/backends/highlights.js
+index 310d2704b4186f02fb56a5115b845b856f9af20f..981c537fc7ede5c032ffa72c5ac749bb0666c99c 100644
+--- a/dist/highlighter/backends/highlights.js
++++ b/dist/highlighter/backends/highlights.js
+@@ -3,10 +3,10 @@ import { DiffsEditorTokenizer } from "../DiffsEditorTokenizer.js";
+ import { DiffsHighlighter } from "../DiffsHighlighter.js";
+ import { HighlightsEditorTokenizer } from "../highlights-editor.js";
+ import { HighlightsStreamTokenizer } from "../highlights-stream.js";
+-import { codeToTokens, isSupportedLanguage } from "@pierre/highlights";
++import { codeToTokens, isRegisteredLanguage, isSupportedLanguage, registerLanguages } from "@pierre/highlights";
+ //#region src/highlighter/backends/highlights.ts
+ /**
+-* Highlights uses bundled lexers. Unsupported and custom languages render as text.
++* Highlights uses bundled lexers. Languages without a lexer render as text.
+ */
+ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	usedThemes = /* @__PURE__ */ new Map();
+@@ -38,14 +38,15 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	hasLoadedLanguages() {
+ 		return !this.disposed;
+ 	}
+-	attachLanguages() {
++	attachLanguages(languages) {
+ 		this.assertNotDisposed();
++		registerLanguages(languages.flatMap(({ highlights }) => highlights ?? []));
+ 	}
+ 	releaseResources() {
+ 		this.usedThemes.clear();
+ 	}
+ 	resolveOptions({ theme, themes, ...options }) {
+-		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
++		const lang = isSupportedLanguage(options.lang) || isRegisteredLanguage(options.lang) ? options.lang : "text";
+ 		if (theme != null) return {
+ 			...options,
+ 			lang,
+diff --git a/dist/highlighter/languages/constants.js b/dist/highlighter/languages/constants.js
+index 81e3e4136344526c894c81a96138e2c009d693f2..9e93e16e98f47901ce09f7bb312470ddbe2d2326 100644
+--- a/dist/highlighter/languages/constants.js
++++ b/dist/highlighter/languages/constants.js
+@@ -2,8 +2,17 @@
+ const ResolvedLanguages = /* @__PURE__ */ new Map();
+ const ResolvingLanguages = /* @__PURE__ */ new Map();
+ const RegisteredCustomLanguages = /* @__PURE__ */ new Map();
++const RegisteredHighlightsLanguages = /* @__PURE__ */ new Map();
++/** Loads every registered Highlights lexer, so Markdown fences can use them too. */
++function resolveHighlightsLanguages() {
++	return Promise.all([...RegisteredHighlightsLanguages].map(async ([name, loader]) => ({
++		name,
++		data: [],
++		highlights: (await loader()).default
++	})));
++}
+ const AttachedLanguages = /* @__PURE__ */ new Set();
+ //#endregion
+-export { AttachedLanguages, RegisteredCustomLanguages, ResolvedLanguages, ResolvingLanguages };
++export { AttachedLanguages, RegisteredCustomLanguages, RegisteredHighlightsLanguages, ResolvedLanguages, ResolvingLanguages, resolveHighlightsLanguages };
+ 
+ //# sourceMappingURL=constants.js.map
+\ No newline at end of file
+diff --git a/dist/highlighter/languages/registerCustomLanguage.d.ts b/dist/highlighter/languages/registerCustomLanguage.d.ts
+index 1eea827f19dfd30b260bee0144557d9184e6b1c5..42b6cc3a4c794fbf8f41e995bf1e79a004b83321 100644
+--- a/dist/highlighter/languages/registerCustomLanguage.d.ts
++++ b/dist/highlighter/languages/registerCustomLanguage.d.ts
+@@ -1,11 +1,15 @@
+ import { DynamicImportLanguageRegistration } from "shiki";
++import { Language } from "@pierre/highlights";
+ //#region src/highlighter/languages/registerCustomLanguage.d.ts
+ /**
+  * Register a custom language loader and optionally map it to
+  * file names or extensions. The registered name must match a returned
+  * grammar's name or aliases; registering a loader does not automatically add a
+- * grammar alias.
++ * grammar alias. A `'highlights'` loader returns a Highlights lexer.
+  */
++declare function registerCustomLanguage(lang: string, loader: () => Promise<{
++  default: Language;
++}>, extensionsOrFilenames: string[] | undefined, type: 'highlights'): void;
+ declare function registerCustomLanguage(lang: string, loader: DynamicImportLanguageRegistration,
+ /**
+  * File names or extensions to map to this language. Use exact filenames
+@@ -13,7 +17,7 @@ declare function registerCustomLanguage(lang: string, loader: DynamicImportLangu
+  * (e.g., "proto", "foo"). Compound extensions are supported
+  * (e.g., "blade.php").
+  */
+-extensionsOrFilenames?: string[]): void;
++extensionsOrFilenames?: string[], type?: 'textmate'): void;
+ //#endregion
+ export { registerCustomLanguage };
+ //# sourceMappingURL=registerCustomLanguage.d.ts.map
+\ No newline at end of file
+diff --git a/dist/highlighter/languages/registerCustomLanguage.js b/dist/highlighter/languages/registerCustomLanguage.js
+index b338f139664c797733f794822f88bea8c57d835f..63f26c650c631e777e9a1f12b6535380193a149a 100644
+--- a/dist/highlighter/languages/registerCustomLanguage.js
++++ b/dist/highlighter/languages/registerCustomLanguage.js
+@@ -1,4 +1,4 @@
+-import { RegisteredCustomLanguages } from "./constants.js";
++import { RegisteredCustomLanguages, RegisteredHighlightsLanguages } from "./constants.js";
+ import { setCustomExtension } from "../../utils/getFiletypeFromFileName.js";
+ //#region src/highlighter/languages/registerCustomLanguage.ts
+ /**
+@@ -7,13 +7,14 @@ import { setCustomExtension } from "../../utils/getFiletypeFromFileName.js";
+ * grammar's name or aliases; registering a loader does not automatically add a
+ * grammar alias.
+ */
+-function registerCustomLanguage(lang, loader, extensionsOrFilenames = []) {
++function registerCustomLanguage(lang, loader, extensionsOrFilenames = [], type = "textmate") {
+ 	if (lang === "text" || lang === "ansi") throw new Error("registerCustomLanguage: 'text' and 'ansi' are reserved language names");
+-	if (RegisteredCustomLanguages.has(lang)) {
++	const loaders = type === "highlights" ? RegisteredHighlightsLanguages : RegisteredCustomLanguages;
++	if (loaders.has(lang)) {
+ 		console.error(`registerCustomLanguage: lang: ${lang} is already registered`);
+ 		return;
+ 	}
+-	RegisteredCustomLanguages.set(lang, loader);
++	loaders.set(lang, loader);
+ 	for (const extension of extensionsOrFilenames) setCustomExtension(extension, lang);
+ }
+ //#endregion
+diff --git a/dist/highlighter/shared_highlighter.js b/dist/highlighter/shared_highlighter.js
+index 4386eba7dccc590f5193c9cb0b9af36c777b21a0..497398d605955384b39562ac59dae56d5e3e7fe3 100644
+--- a/dist/highlighter/shared_highlighter.js
++++ b/dist/highlighter/shared_highlighter.js
+@@ -1,4 +1,5 @@
+ import { HighlighterDisposedError, acquireHighlighterType, getHighlighterType, releaseHighlighterType, resolveHighlighterType } from "./highlighterType.js";
++import { resolveHighlightsLanguages } from "./languages/constants.js";
+ import { cleanUpResolvedLanguages } from "./languages/cleanUpResolvedLanguages.js";
+ import { areThemesAttached } from "./themes/areThemesAttached.js";
+ import { cleanUpResolvedThemes } from "./themes/cleanUpResolvedThemes.js";
+@@ -14,7 +15,9 @@ async function createHighlighter(type) {
+ 	try {
+ 		if (resolvedType === "highlights") {
+ 			const { HighlightsHighlighter } = await import("./backends/highlights.js");
+-			return new HighlightsHighlighter();
++			const instance = new HighlightsHighlighter();
++			instance.attachLanguages(await resolveHighlightsLanguages());
++			return instance;
+ 		}
+ 		const { ShikiHighlighter } = await import("./backends/shiki.js");
+ 		return await ShikiHighlighter.create(resolvedType);
 diff --git a/dist/rows/RowSource.js b/dist/rows/RowSource.js
 index 0e1cb35543f50839777a8347d3270e82e2e80d2d..0a56a04287f6ebd15b8e7c0d15f2a940411259d8 100644
 --- a/dist/rows/RowSource.js
@@ -447,6 +586,58 @@ index 48568bd6f669ba4826de17ba03caad466e1f0000..9c45bcd30c4423e9f28513cb5782d151
  	const name = rawName.startsWith("\"") ? parseQuotedDiffFileName(rawName)?.fileName ?? rawName : rawName;
  	return stripGitPrefix && (name.startsWith("a/") || name.startsWith("b/")) ? name.slice(2) : name;
  }
+diff --git a/dist/worker/WorkerPoolManager.js b/dist/worker/WorkerPoolManager.js
+index 936d0c0a461b0a17afb319862f423ae476a31453..cba0d12aef4875608d7675972e1c3f50412380cd 100644
+--- a/dist/worker/WorkerPoolManager.js
++++ b/dist/worker/WorkerPoolManager.js
+@@ -14,6 +14,7 @@ import { areFilesEqual } from "../utils/areFilesEqual.js";
+ import { areDiffRenderOptionsEqual } from "../utils/areDiffRenderOptionsEqual.js";
+ import { isDiffPlainText } from "../utils/isDiffPlainText.js";
+ import { renderDiffWithHighlighter } from "../utils/renderDiffWithHighlighter.js";
++import { resolveHighlightsLanguages } from "../highlighter/languages/constants.js";
+ import { getResolvedLanguages } from "../highlighter/languages/getResolvedLanguages.js";
+ import { hasResolvedLanguages } from "../highlighter/languages/hasResolvedLanguages.js";
+ import { resolveLanguages } from "../highlighter/languages/resolveLanguages.js";
+@@ -279,7 +280,8 @@ var WorkerPoolManager = class {
+ 							return;
+ 						}
+ 						let resolvedLanguages = [];
+-						if (this.preferredHighlighter !== "highlights") resolvedLanguages = hasResolvedLanguages(languages) ? getResolvedLanguages(languages) : await resolveLanguages(languages);
++						if (this.preferredHighlighter === "highlights") resolvedLanguages = await resolveHighlightsLanguages();
++						else resolvedLanguages = hasResolvedLanguages(languages) ? getResolvedLanguages(languages) : await resolveLanguages(languages);
+ 						if (!this.isCurrentLifecycle(lifecycleGeneration)) {
+ 							resolve();
+ 							return;
+diff --git a/dist/worker/highlights-DUvI2TAi.js b/dist/worker/highlights-DUvI2TAi.js
+index 42ff7ec156ab707c9b81c21e808213f0aaa2b43e..0cae5ce78b1162a7ed7cfabe665edf987f749bbc 100644
+--- a/dist/worker/highlights-DUvI2TAi.js
++++ b/dist/worker/highlights-DUvI2TAi.js
+@@ -1,6 +1,6 @@
+ import { i as appendItems, r as formatCSSVariablePrefix } from "./workerHandlers-YqMSd-dU.js";
+ import { n as DiffsHighlighter, o as createDiffsThemeResolver, r as DiffsEditorTokenizer, t as BaseStreamTokenizer } from "./stream-tokenizer-Bjan3VGJ.js";
+-import { LiveTokenizer, codeToTokens, isSupportedLanguage } from "@pierre/highlights";
++import { LiveTokenizer, codeToTokens, isRegisteredLanguage, isSupportedLanguage, registerLanguages } from "@pierre/highlights";
+ //#region src/highlighter/highlights-editor.ts
+ /**
+ * Colors an editable document with the highlights lexer, which keeps its
+@@ -294,14 +294,15 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	hasLoadedLanguages() {
+ 		return !this.disposed;
+ 	}
+-	attachLanguages() {
++	attachLanguages(languages) {
+ 		this.assertNotDisposed();
++		registerLanguages(languages.flatMap(({ highlights }) => highlights ?? []));
+ 	}
+ 	releaseResources() {
+ 		this.usedThemes.clear();
+ 	}
+ 	resolveOptions({ theme, themes, ...options }) {
+-		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
++		const lang = isSupportedLanguage(options.lang) || isRegisteredLanguage(options.lang) ? options.lang : "text";
+ 		if (theme != null) return {
+ 			...options,
+ 			lang,
 diff --git a/package.json b/package.json
 index d1fa4d5d79ba70b6cd990b0ac9df5206fe55b58d..8762624a075174f5d9f35224cf091596d951a1a7 100644
 --- a/package.json
