@@ -20,8 +20,6 @@ import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
-import * as JjVcsDriver from "../src/vcs/JjVcsDriver.ts";
-import { layerUnusedJjWorkflow } from "../src/vcs/testing/JjTestSupport.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 
@@ -130,14 +128,7 @@ export const gitWorkflowTestLayer = (
     ),
   ).pipe(
     Layer.provide(GitWorkflowService.layerGitOnly),
-    Layer.provide(
-      Layer.mergeAll(
-        GitVcsDriver.layer,
-        JjVcsDriver.layer,
-        VcsDriverRegistry.layer,
-        layerUnusedJjWorkflow,
-      ),
-    ),
+    Layer.provide(Layer.merge(GitVcsDriver.layer, VcsDriverRegistry.layer)),
     Layer.provide(VcsProcess.layer),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-git-workflow-test-" })),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

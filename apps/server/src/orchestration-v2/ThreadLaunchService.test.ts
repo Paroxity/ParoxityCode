@@ -30,13 +30,17 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import {
   describeJj,
+  layerUnusedJjWorkflow,
   runGit,
   runJj,
   stubSourceControlProviders,
   withJjRepo,
 } from "../vcs/testing/JjTestSupport.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   approveLayoutCommands,
@@ -1168,6 +1172,20 @@ const wireLaunchError = Effect.fnUntraced(function* (error: ThreadLaunch.ThreadL
   return yield* Schema.decodeUnknownEffect(codec)(JSON.parse(JSON.stringify(encoded)));
 });
 
+// The launch fixture's workflow is Git-only; these launches need the real jj support check.
+const jjProviderCwd = GitWorkflow.GitWorkflowService.pipe(
+  Effect.map((workflow) => workflow.providerCwd),
+  Effect.provide(
+    GitWorkflow.layer.pipe(
+      Layer.provide(Layer.merge(gitManagerTestLayer(), layerUnusedJjWorkflow)),
+      Layer.provide(Layer.mergeAll(GitVcsDriver.layer, JjVcsDriver.layer, VcsDriverRegistry.layer)),
+      Layer.provide(VcsProcess.layer),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-launch-jj-" })),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    ),
+  ),
+);
+
 describeJj("unsupported Jujutsu draft launches", () => {
   it.live.each(["root", "worktree"] as const)(
     "refuses the first send in %s mode before creating a thread or workspace",
@@ -1181,11 +1199,13 @@ describeJj("unsupported Jujutsu draft launches", () => {
             runGit(store, ["worktree", "list", "--porcelain"]),
           ]);
           const checkoutsBefore = yield* readCheckouts;
+          const providerCwd = yield* jjProviderCwd;
           let worktreesCreated = 0;
           let branchNamesGenerated = 0;
           const fixture = makeLaunchFixture({
             workspaceRoot: repo.root,
             gitWorkflow: () => ({
+              providerCwd,
               createWorktree: () =>
                 Effect.suspend(() => {
                   worktreesCreated++;
@@ -1248,7 +1268,11 @@ describeJj("broken pinned Jujutsu draft launches", () => {
           gitManager: yield* GitManager.GitManager.pipe(Effect.provide(gitManagerTestLayer())),
           sourceControlProviders: yield* stubSourceControlProviders,
         });
-        const fixture = makeLaunchFixture({ workspaceRoot: repo.root });
+        const providerCwd = yield* jjProviderCwd;
+        const fixture = makeLaunchFixture({
+          workspaceRoot: repo.root,
+          gitWorkflow: () => ({ providerCwd }),
+        });
         yield* Effect.gen(function* () {
           const launches = yield* ThreadLaunch.ThreadLaunchService;
           const threads = yield* ThreadManagement.ThreadManagementService;

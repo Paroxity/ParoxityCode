@@ -80,9 +80,11 @@ it.layer(layerPlatform)("RepositoryIdentityResolverLive", (it) => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3-repository-identity-marker-absent-",
-        });
+        const root = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-repository-identity-marker-absent-",
+          }),
+        );
         yield* fileSystem.makeDirectory(path.join(root, ".jj", "repo"), { recursive: true });
         const nested = path.join(root, "nested");
         yield* fileSystem.makeDirectory(nested);
@@ -660,9 +662,11 @@ it.layer(layerPlatform)("RepositoryIdentityResolverLive", (it) => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3-repository-identity-marker-error-",
-        });
+        const root = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-repository-identity-marker-error-",
+          }),
+        );
         yield* fileSystem.makeDirectory(path.join(root, ".jj", "repo"), { recursive: true });
         const nested = path.join(root, "nested");
         yield* fileSystem.makeDirectory(path.join(nested, ".jj"), { recursive: true });

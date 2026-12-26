@@ -44,16 +44,12 @@ import {
   type VcsCreateWorktreeResult,
   type GitManagerFailureReason,
 } from "@t3tools/contracts/git";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
-import { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type {
   PullRequestDetail,
   PullRequestDiffResult,
   PullRequestRef,
 } from "@t3tools/contracts/pullRequest";
-import type { SourceControlWritingStyleSettings } from "@t3tools/contracts/settings";
-import { SourceControlProviderError, type ChangeRequest } from "@t3tools/contracts/sourceControl";
+import { SourceControlProviderError } from "@t3tools/contracts/sourceControl";
 import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
 import {
   mergeGitStatusParts,
@@ -76,7 +72,6 @@ import type { ProviderChangeRequestActivity } from "@t3tools/source-control-core
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "./linkCreatedPullRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";

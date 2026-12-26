@@ -63,7 +63,7 @@ import {
 } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
-import { unusedJjCheckpoints } from "../vcs/testing/JjTestSupport.ts";
+import { layerUnusedJjWorkflow, unusedJjCheckpoints } from "../vcs/testing/JjTestSupport.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
@@ -2938,7 +2938,9 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         const { manager } = yield* makeManager({ gitSpawnGate: gate });
         const workflow = yield* GitWorkflowService.make.pipe(
           Effect.provideService(GitManager.GitManager, manager),
-          Effect.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
+          Effect.provide(
+            Layer.mergeAll(layerUnusedJjWorkflow, JjVcsDriver.layer, VcsDriverRegistry.layer),
+          ),
         );
 
         const events: string[] = [];

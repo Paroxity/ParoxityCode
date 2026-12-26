@@ -28,10 +28,9 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { describeJj, layerUnusedJjWorkflow, seedJjRepo } from "../vcs/testing/JjTestSupport.ts";
+import { describeJj, seedJjRepo } from "../vcs/testing/JjTestSupport.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -47,8 +46,6 @@ const layerGitWorkflow = (
     Layer.provide(
       registry ?? VcsDriverRegistry.layer.pipe(Layer.provide(vcsProcess ?? VcsProcess.layer)),
     ),
-    Layer.provide(layerUnusedJjWorkflow),
-    Layer.provide(JjVcsDriver.layer.pipe(Layer.provide(vcsProcess ?? VcsProcess.layer))),
   );
 
 const layerEnrichment = ProjectEnrichmentService.layer.pipe(

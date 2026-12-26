@@ -175,7 +175,7 @@ function layer(input: {
                 Effect.andThen(
                   handle === undefined
                     ? registry.detect(request)
-                    : Effect.succeed({
+                    : Effect.succeed<VcsDriverRegistry.VcsDriverHandle>({
                         kind: handle.kind,
                         repository: {
                           kind: handle.kind,
@@ -188,7 +188,7 @@ function layer(input: {
                           },
                         },
                         driver: handle.driver,
-                      } satisfies VcsDriverRegistry.VcsDriverHandle),
+                      }),
                 ),
               ),
           }),

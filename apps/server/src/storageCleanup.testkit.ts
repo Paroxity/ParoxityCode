@@ -62,6 +62,16 @@ const cleanupVcsLayer = VcsDriverRegistry.layer.pipe(
   Layer.provideMerge(VcsProcess.layer),
 );
 
+const layerCleanupVcsDetecting = (
+  detect: VcsDriverRegistry.VcsDriverRegistry["Service"]["detect"],
+) =>
+  Layer.effect(
+    VcsDriverRegistry.VcsDriverRegistry,
+    Effect.map(VcsDriverRegistry.VcsDriverRegistry, (registry) =>
+      VcsDriverRegistry.VcsDriverRegistry.of({ ...registry, detect }),
+    ),
+  ).pipe(Layer.provideMerge(cleanupVcsLayer));
+
 export const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
 
 export const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -213,10 +223,7 @@ export const cleanupFixture = (
         Layer.provide(
           options?.detect === undefined
             ? cleanupVcsLayer
-            : Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({ detect: options.detect }).pipe(
-                Layer.merge(JjVcsDriver.layer),
-                Layer.provideMerge(VcsProcess.layer),
-              ),
+            : layerCleanupVcsDetecting(options.detect),
         ),
       ),
     ).pipe(

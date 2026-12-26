@@ -42,6 +42,7 @@ import * as SourceControlProviderRegistry from "../src/sourceControl/SourceContr
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as JjVcsDriver from "../src/vcs/JjVcsDriver.ts";
+import { layerUnusedJjWorkflow } from "../src/vcs/testing/JjTestSupport.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../src/vcs/VcsProjectConfig.ts";
@@ -166,6 +167,7 @@ const makeIsolatedSupport = (prefix: string) => {
     Layer.provide(layerBase),
   );
   const layerGitWorkflow = GitWorkflow.layer.pipe(
+    Layer.provide(Layer.merge(layerUnusedJjWorkflow, JjVcsDriver.layer)),
     Layer.provide(
       GitManager.layer.pipe(
         Layer.provide(

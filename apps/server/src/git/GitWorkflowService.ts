@@ -7,7 +7,6 @@ import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
   GitManagerError,
   GitCommandError,
-  VcsUnsupportedOperationError,
   type VcsSwitchRefInput,
   type VcsSwitchRefResult,
   type VcsCreateRefInput,
@@ -29,7 +28,7 @@ import {
   type VcsStatusRemoteResult,
   type VcsStatusResult,
 } from "@t3tools/contracts/git";
-import type { VcsError } from "@t3tools/contracts/vcs";
+import { type VcsError, VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 
 import * as JjWorkflow from "../jj/JjWorkflow.ts";
 import * as GitManager from "./GitManager.ts";

@@ -199,8 +199,8 @@ vi.mock("../state/entities", async (importOriginal) => ({
     projectId: "project",
     worktreePath: state.worktreePath,
   }),
+  useThreadWorkspace: () => ({ projectId: "project", worktreePath: state.worktreePath }),
   useProject: () => ({ workspaceRoot: "/tmp/project" }),
-  useThreadShellsForProjectRefs: () => [],
   useThreadCheckpointSummaries: () => [],
 }));
 vi.mock("./diffs/AnnotatableCodeView", () => ({

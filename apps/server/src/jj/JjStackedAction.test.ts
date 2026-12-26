@@ -908,13 +908,19 @@ describeJj("JjStackedAction pull request thread history", () => {
               }),
               Effect.provide(
                 Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                  getThreadProjection: (requestedId) =>
+                  getPullRequestThreadContext: (requestedId) =>
                     Effect.suspend(() => {
                       projectionReads += 1;
                       assert.equal(requestedId, threadId);
                       return readFails
                         ? Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }))
-                        : Effect.succeed(projection);
+                        : Effect.succeed({
+                            thread: projection.thread,
+                            runs: projection.runs,
+                            visibleItems: projection.visibleTurnItems.map(({ item }) => item),
+                            history: projection.visibleTurnItems.map(({ item }) => item),
+                            unreadItems: 0,
+                          });
                     }),
                 }),
               ),

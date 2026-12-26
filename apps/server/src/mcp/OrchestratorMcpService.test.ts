@@ -4684,7 +4684,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     hasReceipt: () => Effect.succeed(false),
                     assertProviderInstanceEnabled: () => Effect.void,
                     getThreadRecords: (threadId) => {
-                      if (threadId !== parentThreadId) return Effect.succeed(childProjection);
+                      if (threadId !== parentThreadId) {
+                        return Effect.succeed({
+                          ...childProjection,
+                          thread: {
+                            ...childProjection.thread,
+                            modelSelection: {
+                              instanceId: antigravityInstanceId,
+                              model: "ant-model",
+                            },
+                          },
+                        });
+                      }
                       const parent = parentProjection(commands.length > 0 ? [task] : []);
                       return Effect.succeed({
                         ...parent,

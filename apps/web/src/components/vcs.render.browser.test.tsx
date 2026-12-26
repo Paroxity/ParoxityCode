@@ -66,13 +66,6 @@ vi.mock("../state/entities", () => ({
       : null;
   },
   useProject: () => ({ workspaceRoot: "/repo" }),
-  useThreadShellsForProjectRefs: () => {
-    // Observe only commits of the target body, not speculative renders or child commits.
-    useLayoutEffect(() => {
-      state.toolbarRenders += 1;
-    });
-    return [];
-  },
 }));
 vi.mock("../state/queries", () => ({
   usePaginatedBranches: () => {
@@ -101,10 +94,24 @@ vi.mock("../state/session", () => ({
   readEnvironmentScope: () => true,
 }));
 vi.mock("./AddProjectToMachineDialog", () => ({ openAddProjectToMachine: vi.fn() }));
-vi.mock("../hooks/useAddProjectTargets", () => ({ useAddProjectTargets: () => [] }));
-vi.mock("../state/threads", () => ({
-  threadEnvironment: { stopSession: vi.fn(), updateMetadata: vi.fn() },
+vi.mock("../hooks/useAddProjectTargets", () => ({
+  useAddProjectTargets: () => {
+    // Observe only commits of the target body, not speculative renders or child commits.
+    useLayoutEffect(() => {
+      state.toolbarRenders += 1;
+    });
+    return [];
+  },
 }));
+vi.mock("../state/threads", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  const noThreads = Atom.make([]);
+  return {
+    environmentThreadShells: { threadShellsForProjectRefsAtom: () => noThreads },
+    threadEnvironment: { updateMetadata: vi.fn() },
+    useBranchPullRequestLinkedElsewhere: () => false,
+  };
+});
 vi.mock("../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 vi.mock("../lib/openPullRequestLink", () => ({ useOpenPrLink: () => vi.fn() }));
 vi.mock("./ThreadStatusIndicators", () => ({

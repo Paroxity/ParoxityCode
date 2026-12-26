@@ -128,12 +128,17 @@ it.effect("removes clean clones of earlier builds from the source cache", () =>
     const source = `${config.baseDir}/source`;
     yield* fs.makeDirectory(`${source}/${RELEASE_COMMIT}/.git`, { recursive: true });
     yield* fs.makeDirectory(`${source}/24a5119/.git`, { recursive: true });
+    yield* fs.makeDirectory(`${source}/abc1234/.git`, { recursive: true });
+    yield* fs.makeDirectory(`${source}/abc1234/.jj`, { recursive: true });
     const { triage } = yield* makeTriage();
 
     yield* triage.prepare({ client: {} });
     yield* triage.drain;
 
-    assert.deepEqual((yield* fs.readDirectory(source)).toSorted(), [RELEASE_COMMIT]);
+    assert.deepEqual(
+      (yield* fs.readDirectory(source)).toSorted(),
+      [RELEASE_COMMIT, "abc1234"].toSorted(),
+    );
   }).pipe(Effect.provide(TestLayer)),
 );
 

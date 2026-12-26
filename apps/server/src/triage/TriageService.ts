@@ -186,6 +186,8 @@ const make = Effect.gen(function* () {
       if (entry === keep || !/^[0-9a-f]{7,40}$/.test(entry)) continue;
       const directory = path.join(sourceDir, entry);
       if (!(yield* fs.exists(path.join(directory, ".git")))) continue;
+      // Git cannot account for unpublished jj changes or linked jj workspaces.
+      if (yield* fs.exists(path.join(directory, ".jj"))) continue;
       if (!(yield* isCleanClone(directory, entry))) continue;
       // A rename, so the slow delete runs after the lock is released.
       const removed = yield* Effect.gen(function* () {

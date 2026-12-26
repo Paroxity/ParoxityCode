@@ -699,6 +699,11 @@ export function buildThreadActionMenuItems(
       label: resolve(msg("Copy link")),
       icon: "message-square",
       separatorBefore: true,
+    },
+    {
+      id: "copy",
+      label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
+      icon: "copy",
       children: copyChildren(state.branch, resolve, state.terminology),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },

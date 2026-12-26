@@ -38,10 +38,9 @@ import * as VcsProcess from "./VcsProcess.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as GitManager from "../git/GitManager.ts";
-import * as JjWorkflow from "../jj/JjWorkflow.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as JjVcsDriver from "./JjVcsDriver.ts";
-import { unusedJjCheckpoints } from "./testing/JjTestSupport.ts";
+import { layerUnusedJjWorkflow } from "./testing/JjTestSupport.ts";
 import * as ServerConfig from "../config.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
@@ -49,8 +48,10 @@ const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
 
 const layerBroadcaster = VcsStatusBroadcaster.layer.pipe(
   Layer.provide(
-    Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+    Layer.succeed(VcsDriverRegistry.VcsDriverRegistry, {
+      get: () => Effect.die("unexpected VcsDriverRegistry.get"),
       detect: () => Effect.succeed(null),
+      resolve: () => Effect.die("unexpected VcsDriverRegistry.resolve"),
     }),
   ),
 );
@@ -94,6 +95,11 @@ function makeTestWorkflowService(
   const unimplemented = (method: string) => Effect.die(`unexpected GitWorkflowService.${method}`);
   return GitWorkflowService.GitWorkflowService.of({
     repositoryRoot: () => Effect.succeed("/repo"),
+    providerCwd: (cwd) => Effect.succeed(cwd),
+    committedBase: () => unimplemented("committedBase"),
+    listWorkspacePaths: () => unimplemented("listWorkspacePaths"),
+    currentRefName: () => unimplemented("currentRefName"),
+    validateWorkspace: () => unimplemented("validateWorkspace"),
     hasCommit: () => unimplemented("hasCommit"),
     hasRefNamed: () => unimplemented("hasRefNamed"),
     status: () => unimplemented("status"),
@@ -910,30 +916,32 @@ describe("VcsStatusBroadcaster", () => {
           }),
         ),
         Layer.provide(
-          Layer.mock(GitWorkflowService.GitWorkflowService)({
-            withRefreshScope: (_cwd, effect) => effect,
-            localStatus: () => Effect.succeed(localStatus),
-            currentBranch: () => Effect.succeed(localStatus.refName),
-            remoteStatus: () => Effect.succeed(remoteStatus),
-            invalidateLocalStatus: () => Effect.void,
-            invalidateRemoteStatus: () => Effect.void,
-            readRefSnapshot: () => Effect.succeed(null),
-            readStatusRefreshRefs: () => Effect.succeed(null),
-            readStatusPoll: () => Effect.succeed(null),
-            invalidateStatus: () => Effect.void,
-            pullCurrentBranch: () =>
-              Effect.sync(() => {
-                pullCalls++;
-                remoteStatus = { ...remoteStatus, behindCount: 0 };
-                return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
-              }),
-            autoPullDefaultBranch: () =>
-              Effect.sync(() => {
-                pullCalls++;
-                remoteStatus = { ...remoteStatus, behindCount: 0 };
-                return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
-              }),
-          }),
+          Layer.succeed(
+            GitWorkflowService.GitWorkflowService,
+            makeTestWorkflowService({
+              localStatus: () => Effect.succeed(localStatus),
+              currentBranch: () => Effect.succeed(localStatus.refName),
+              remoteStatus: () => Effect.succeed(remoteStatus),
+              invalidateLocalStatus: () => Effect.void,
+              invalidateRemoteStatus: () => Effect.void,
+              readRefSnapshot: () => Effect.succeed(null),
+              readStatusRefreshRefs: () => Effect.succeed(null),
+              readStatusPoll: () => Effect.succeed(null),
+              invalidateStatus: () => Effect.void,
+              pullCurrentBranch: () =>
+                Effect.sync(() => {
+                  pullCalls++;
+                  remoteStatus = { ...remoteStatus, behindCount: 0 };
+                  return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
+                }),
+              autoPullDefaultBranch: () =>
+                Effect.sync(() => {
+                  pullCalls++;
+                  remoteStatus = { ...remoteStatus, behindCount: 0 };
+                  return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
+                }),
+            }),
+          ),
         ),
       );
       return Effect.gen(function* () {
@@ -991,30 +999,32 @@ describe("VcsStatusBroadcaster", () => {
           }),
         ),
         Layer.provide(
-          Layer.mock(GitWorkflowService.GitWorkflowService)({
-            withRefreshScope: (_cwd, effect) => effect,
-            localStatus: () =>
-              Effect.sync(() => {
-                localStatusCalls += 1;
-                return localStatus;
-              }),
-            currentBranch: () => Effect.succeed(localStatus.refName),
-            remoteStatus: () => Effect.succeed(remoteStatus),
-            invalidateLocalStatus: () =>
-              Effect.sync(() => {
-                localInvalidationCalls += 1;
-              }),
-            invalidateRemoteStatus: () => Effect.void,
-            readRefSnapshot: () => Effect.succeed(null),
-            readStatusRefreshRefs: () => Effect.succeed(null),
-            readStatusPoll: () => Effect.succeed(null),
-            invalidateStatus: () => Effect.void,
-            pullCurrentBranch: () =>
-              Effect.sync(() => {
-                pullCalls += 1;
-                return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
-              }),
-          }),
+          Layer.succeed(
+            GitWorkflowService.GitWorkflowService,
+            makeTestWorkflowService({
+              localStatus: () =>
+                Effect.sync(() => {
+                  localStatusCalls += 1;
+                  return localStatus;
+                }),
+              currentBranch: () => Effect.succeed(localStatus.refName),
+              remoteStatus: () => Effect.succeed(remoteStatus),
+              invalidateLocalStatus: () =>
+                Effect.sync(() => {
+                  localInvalidationCalls += 1;
+                }),
+              invalidateRemoteStatus: () => Effect.void,
+              readRefSnapshot: () => Effect.succeed(null),
+              readStatusRefreshRefs: () => Effect.succeed(null),
+              readStatusPoll: () => Effect.succeed(null),
+              invalidateStatus: () => Effect.void,
+              pullCurrentBranch: () =>
+                Effect.sync(() => {
+                  pullCalls += 1;
+                  return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
+                }),
+            }),
+          ),
         ),
       );
       yield* Effect.gen(function* () {
@@ -1114,20 +1124,16 @@ describe("VcsStatusBroadcaster", () => {
           repository: repositories.get(cwd)!,
           driver: vcsDriver,
         });
+      const layerRegistry = Layer.succeed(VcsDriverRegistry.VcsDriverRegistry, {
+        get: () => Effect.succeed(vcsDriver),
+        resolve,
+        detect: resolve,
+      });
       const layerWorkflow = GitWorkflowService.layer.pipe(
         Layer.provide(driverLayerGated),
-        Layer.provide(Layer.mock(JjWorkflow.JjWorkflow)({})),
-        Layer.provide(Layer.mock(JjVcsDriver.JjVcsDriver)({ checkpoints: unusedJjCheckpoints })),
-        Layer.provide(
-          Layer.succeed(
-            VcsDriverRegistry.VcsDriverRegistry,
-            VcsDriverRegistry.VcsDriverRegistry.of({
-              get: () => Effect.succeed(vcsDriver),
-              resolve,
-              detect: resolve,
-            }),
-          ),
-        ),
+        Layer.provide(layerUnusedJjWorkflow),
+        Layer.provide(JjVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
+        Layer.provide(layerRegistry),
         Layer.provide(
           Layer.succeed(
             GitManager.GitManager,
@@ -1185,9 +1191,7 @@ describe("VcsStatusBroadcaster", () => {
         Effect.provide(
           VcsStatusBroadcaster.layer.pipe(
             Layer.provideMerge(layerWorkflow),
-            Layer.provide(
-              Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({ resolve, detect: resolve }),
-            ),
+            Layer.provide(layerRegistry),
             Layer.provide(layerBackgroundPolicy(() => true)),
             Layer.provide(
               Layer.succeed(VcsStatusBroadcaster.VcsAutoPullPolicy, {
