@@ -1276,10 +1276,22 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-deep-" });
-      const directory = path.join(root, ...Array.from({ length: 16 }, () => "d".repeat(200)));
+      // macOS limits filesystem paths to 1024 bytes. Keep the full wire path on every platform.
+      const folders = Array.from({ length: 16 }, () => "d".repeat(200));
+      const directory = path.join(
+        root,
+        ...folders.slice(0, (yield* HostProcess.Platform) === "darwin" ? 4 : 16),
+      );
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       const filePath = path.join(directory, "diagram.png");
       yield* fileSystem.writeFileString(filePath, "png bytes");
+      yield* decodeCreateUrlInput({
+        resource: {
+          _tag: "workspace-file",
+          threadId: "thread-1",
+          path: path.join(root, ...folders, "diagram.png"),
+        },
+      });
       const input = yield* decodeCreateUrlInput({
         resource: { _tag: "workspace-file", threadId: "thread-1", path: filePath },
       });
