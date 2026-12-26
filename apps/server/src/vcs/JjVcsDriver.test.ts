@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as JjProcess from "./JjProcess.ts";
 import * as JjVcsDriver from "./JjVcsDriver.ts";
@@ -83,7 +83,7 @@ describeJj("JjVcsDriver detection", () => {
     "resolves the workspace root from a nested directory without spawning a process",
     () => {
       const calls = { count: 0 };
-      const countingProcess = Layer.mock(VcsProcess.VcsProcess)({
+      const countingProcess = Layer.succeed(VcsProcess.VcsProcess, {
         run: () =>
           Effect.sync(() => {
             calls.count += 1;
@@ -617,7 +617,7 @@ describeJj("JjVcsDriver usability", () => {
 describeJj("JjVcsDriver list reads", () => {
   it.effect("reports malformed output without leaking it or inventing an exit status", () => {
     const secret = "credential-secret";
-    const malformedProcess = Layer.mock(VcsProcess.VcsProcess)({
+    const malformedProcess = Layer.succeed(VcsProcess.VcsProcess, {
       run: (input) =>
         Effect.succeed({
           exitCode: ChildProcessSpawner.ExitCode(input.args.includes("check-ignore") ? 128 : 0),
@@ -654,7 +654,7 @@ describeJj("JjVcsDriver list reads", () => {
   });
 
   it.effect("propagates a non-zero exit instead of reporting an empty list", () => {
-    const failingProcess = Layer.mock(VcsProcess.VcsProcess)({
+    const failingProcess = Layer.succeed(VcsProcess.VcsProcess, {
       run: (input) =>
         Effect.succeed({
           exitCode: ChildProcessSpawner.ExitCode(input.args.includes("--version") ? 0 : 1),

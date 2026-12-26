@@ -3,7 +3,7 @@ import { GitCommandError, type GitCommandFailureReason } from "@t3tools/contract
 import { VcsProcessExitError, VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   colocatedGitCommand,

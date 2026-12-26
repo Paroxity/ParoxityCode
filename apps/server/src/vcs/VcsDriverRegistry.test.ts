@@ -13,18 +13,14 @@ import * as JjVcsDriver from "./JjVcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
-import {
-  describeJj,
-  seedJjRepo,
-  runGit,
-  runJj,
-  unusedJjCheckpoints,
-} from "./testing/JjTestSupport.ts";
+import { describeJj, seedJjRepo, runGit, runJj } from "./testing/JjTestSupport.ts";
 import { invalidateJjAvailability } from "./JjAvailability.ts";
 import { isGitLinkedWorktree } from "./JjRepo.ts";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 
@@ -133,7 +129,7 @@ describe("VcsDriverRegistry", () => {
         assert.equal(foreground?.repository.rootPath, repoDir);
         assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
         // Auto-detection probes jj first, so it keeps its own cache entry apart from "git".
-        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 3);
+        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 4);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -147,7 +143,7 @@ describe("VcsDriverRegistry jj detection", () => {
       const layer = VcsDriverRegistry.layer.pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         Layer.provide(
-          Layer.mock(VcsProcess.VcsProcess)({
+          Layer.succeed(VcsProcess.VcsProcess, {
             run: () =>
               Effect.sync(() => {
                 processCalls += 1;
@@ -186,22 +182,25 @@ describe("VcsDriverRegistry jj detection", () => {
       Layer.provide(VcsProjectConfig.layer),
       Layer.provide(
         failJjDetection
-          ? Layer.mock(JjVcsDriver.JjVcsDriver)({
-              checkpoints: unusedJjCheckpoints,
-              detectRepository: () =>
-                Effect.fail(
-                  new VcsUnsupportedOperationError({
-                    operation: "test.detect",
-                    kind: "jj",
-                    detail: "Jujutsu marker lookup failed.",
-                  }),
-                ),
-            })
+          ? Layer.effect(
+              JjVcsDriver.JjVcsDriver,
+              Effect.map(JjVcsDriver.JjVcsDriver, (jj) => ({
+                ...jj,
+                detectRepository: () =>
+                  Effect.fail(
+                    new VcsUnsupportedOperationError({
+                      operation: "test.detect",
+                      kind: "jj",
+                      detail: "Jujutsu marker lookup failed.",
+                    }),
+                  ),
+              })),
+            ).pipe(Layer.provide(JjVcsDriver.layer))
           : JjVcsDriver.layer,
       ),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Layer.provide(
-        Layer.mock(VcsProcess.VcsProcess)({
+        Layer.succeed(VcsProcess.VcsProcess, {
           run: (input) =>
             Effect.gen(function* () {
               const fs = yield* FileSystem.FileSystem;
@@ -739,7 +738,7 @@ it.effect("keeps colocated jj markers on Git when repository selection requests 
     yield* fs.makeDirectory(path.join(root, ".git"), { recursive: true });
     yield* fs.makeDirectory(path.join(root, ".t3code"));
     yield* fs.writeFileString(path.join(root, ".t3code", "vcs.json"), '{"vcs":{"kind":"git"}}');
-    const processLayer = Layer.mock(VcsProcess.VcsProcess)({
+    const processLayer = Layer.succeed(VcsProcess.VcsProcess, {
       run: (input) => {
         const args = input.args[0] === "-C" ? input.args.slice(2) : input.args;
         const command = args.join(" ");
@@ -767,10 +766,20 @@ it.effect("keeps colocated jj markers on Git when repository selection requests 
       Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-jj-dormancy-config-" })),
       Layer.provide(processLayer),
       Layer.provide(
-        Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-          discover: Effect.succeed([]),
-          resolveLink: () => Effect.undefined,
-        }),
+        Layer.effect(
+          SourceControlProviderRegistry.SourceControlProviderRegistry,
+          SourceControlProviderRegistry.makeWithProviders([]),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              registryLayer,
+              TestSourceControlHost.layer(),
+              ServerSettings.layerTest({}),
+            ),
+          ),
+          Layer.provide(processLayer),
+          Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-jj-dormancy-providers-" })),
+        ),
       ),
     );
     yield* Effect.gen(function* () {

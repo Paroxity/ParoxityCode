@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
@@ -14,7 +14,9 @@ import {
   VcsProcessTimeoutError,
   VcsProcessOutputLimitError,
 } from "@t3tools/contracts/vcs";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as JjAvailability from "./JjAvailability.ts";
@@ -24,7 +26,7 @@ import type * as VcsDriver from "./VcsDriver.ts";
 
 import { describeJj } from "./testing/JjTestSupport.ts";
 const versionProcess = (stdout: string, calls: { count: number }) =>
-  Layer.mock(VcsProcess.VcsProcess)({
+  Layer.succeed(VcsProcess.VcsProcess, {
     run: () =>
       Effect.sync(() => {
         calls.count += 1;
@@ -38,7 +40,7 @@ const versionProcess = (stdout: string, calls: { count: number }) =>
       }),
   });
 
-const missingBinaryProcess = Layer.mock(VcsProcess.VcsProcess)({
+const missingBinaryProcess = Layer.succeed(VcsProcess.VcsProcess, {
   run: (input) =>
     Effect.fail(
       new VcsProcessSpawnError({
@@ -98,7 +100,7 @@ describe("makeJjAvailability", () => {
 
   it.effect("reports permission failures as a broken install", () =>
     probeOnce(
-      Layer.mock(VcsProcess.VcsProcess)({
+      Layer.succeed(VcsProcess.VcsProcess, {
         run: (input) =>
           Effect.fail(
             new VcsProcessSpawnError({
@@ -121,7 +123,7 @@ describe("makeJjAvailability", () => {
 
   it.effect("reports a timed out probe as a broken install", () =>
     probeOnce(
-      Layer.mock(VcsProcess.VcsProcess)({
+      Layer.succeed(VcsProcess.VcsProcess, {
         run: (input) =>
           Effect.fail(
             new VcsProcessTimeoutError({
@@ -144,7 +146,7 @@ describe("makeJjAvailability", () => {
 
   it.effect("reports excessive version output without process internals", () =>
     probeOnce(
-      Layer.mock(VcsProcess.VcsProcess)({
+      Layer.succeed(VcsProcess.VcsProcess, {
         run: (input) =>
           Effect.fail(
             new VcsProcessOutputLimitError({
@@ -211,7 +213,7 @@ describe("makeJjAvailability", () => {
     "caches a %s result briefly, then re-probes and caches recovery",
     (first) => {
       let calls = 0;
-      const process = Layer.mock(VcsProcess.VcsProcess)({
+      const process = Layer.succeed(VcsProcess.VcsProcess, {
         run: (input) =>
           Effect.suspend(
             (): Effect.Effect<
@@ -311,41 +313,48 @@ describe("makeJjAvailability", () => {
       assert.equal(calls.count, 4);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
-            get: () => Effect.succeed({} as VcsDriver.VcsDriver["Service"]),
-          }),
-          ServerConfig.layerTest("/repo", {
-            prefix: "t3-jj-availability-discovery-",
-          }).pipe(Layer.provide(NodeServices.layer)),
-          NodeServices.layer,
-          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-            resolveLink: () => Effect.undefined,
-            discover: Effect.succeed([]),
-          }),
-          Layer.mock(VcsProcess.VcsProcess)({
-            run: (input) =>
-              Effect.suspend(() => {
-                calls.count += 1;
-                if (calls.count === 1) {
-                  return Effect.fail(
-                    new VcsProcessSpawnError({
-                      operation: input.operation,
-                      command: input.command,
-                      cwd: input.cwd,
-                      cause: { code: "ENOENT" },
-                    }),
-                  );
-                }
-                return Effect.succeed({
-                  exitCode: ChildProcessSpawner.ExitCode(0),
-                  stdout: "jj 0.46.0\n",
-                  stderr: "",
-                  stdoutTruncated: false,
-                  stderrTruncated: false,
-                });
+        Layer.effect(
+          SourceControlProviderRegistry.SourceControlProviderRegistry,
+          SourceControlProviderRegistry.makeWithProviders([]),
+        ).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              TestSourceControlHost.layer(),
+              ServerSettings.layerTest({}),
+              Layer.succeed(VcsDriverRegistry.VcsDriverRegistry, {
+                get: () => Effect.succeed({} as VcsDriver.VcsDriver["Service"]),
+                detect: () => Effect.succeed(null),
+                resolve: () => Effect.die("unexpected VcsDriverRegistry.resolve"),
               }),
-          }),
+              ServerConfig.layerTest("/repo", {
+                prefix: "t3-jj-availability-discovery-",
+              }).pipe(Layer.provide(NodeServices.layer)),
+              NodeServices.layer,
+              Layer.succeed(VcsProcess.VcsProcess, {
+                run: (input) =>
+                  Effect.suspend(() => {
+                    calls.count += 1;
+                    if (calls.count === 1) {
+                      return Effect.fail(
+                        new VcsProcessSpawnError({
+                          operation: input.operation,
+                          command: input.command,
+                          cwd: input.cwd,
+                          cause: { code: "ENOENT" },
+                        }),
+                      );
+                    }
+                    return Effect.succeed({
+                      exitCode: ChildProcessSpawner.ExitCode(0),
+                      stdout: "jj 0.46.0\n",
+                      stderr: "",
+                      stdoutTruncated: false,
+                      stderrTruncated: false,
+                    });
+                  }),
+              }),
+            ),
+          ),
         ),
       ),
     );

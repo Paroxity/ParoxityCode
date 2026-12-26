@@ -254,6 +254,7 @@ export const unusedJjCheckpoints: VcsDriver.VcsCheckpointOps = {
   copyCheckpointRef: () => Effect.die("unexpected copyCheckpointRef"),
   copyCheckpointRefIfUnchanged: () => Effect.die("unexpected copyCheckpointRefIfUnchanged"),
   restoreCheckpoint: () => Effect.die("unexpected restoreCheckpoint"),
+  saveIndex: () => Effect.die("unexpected saveIndex"),
   diffCheckpoints: () => Effect.die("unexpected diffCheckpoints"),
   listAuthoredPaths: () => Effect.die("unexpected listAuthoredPaths"),
   deleteCheckpointRefs: () => Effect.die("unexpected deleteCheckpointRefs"),

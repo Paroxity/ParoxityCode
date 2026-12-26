@@ -1,13 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as JjProcess from "./JjProcess.ts";
 import * as VcsProcess from "./VcsProcess.ts";
@@ -37,7 +37,7 @@ const recordingProcess = (
   calls: VcsProcess.VcsProcessInput[],
   reply: (input: VcsProcess.VcsProcessInput, callIndex: number) => VcsProcess.VcsProcessOutput,
 ) =>
-  Layer.mock(VcsProcess.VcsProcess)({
+  Layer.succeed(VcsProcess.VcsProcess, {
     run: (input) =>
       Effect.sync(() => {
         const callIndex = calls.length;
