@@ -1,16 +1,11 @@
-import {
-  SourceControlProviderKind,
-  type VcsError,
-  VcsProcessExitError,
-  VcsProcessSpawnError,
-  VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { type VcsError, VcsProcessSpawnError } from "@t3tools/contracts/vcs";
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,
@@ -29,7 +24,6 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as SourceControlDiscovery from "./SourceControlDiscovery.ts";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
-import { ChildProcessSpawner } from "effect/process";
 
 const kind = SourceControlProviderKind.make;
 
@@ -40,28 +34,6 @@ const run = (
     "operation" | "command" | "args" | "cwd"
   >,
 ): Effect.Effect<SourceControlHost.SourceControlProcessOutput, VcsError> => {
-  const context = { operation: input.operation, command: input.command, cwd: input.cwd };
-  if (input.command === "slow-cli") {
-    return Effect.fail(new VcsProcessTimeoutError({ ...context, timeoutMs: 5_000 }));
-  }
-  if (input.command === "broken-cli") {
-    return Effect.fail(
-      new VcsProcessExitError({ ...context, exitCode: 1, detail: "broken-cli: bad install" }),
-    );
-  }
-  if (input.command === "absent-cli") {
-    return Effect.fail(
-      new VcsProcessSpawnError({
-        ...context,
-        cause: PlatformError.systemError({
-          _tag: "NotFound",
-          module: "ChildProcess",
-          method: "spawn",
-          pathOrDescriptor: input.command,
-        }),
-      }),
-    );
-  }
   if (input.args[0] === "--version") {
     return input.command === "missing-cli"
       ? Effect.fail(
@@ -79,10 +51,7 @@ const run = (
   );
 };
 
-const cliDiscovery = (
-  name: string,
-  executable = name === "beta" ? "missing-cli" : `${name}-cli`,
-) => ({
+const cliDiscovery = (name: string, executable = `${name}-cli`) => ({
   type: "cli" as const,
   kind: kind(name),
   label: name,
@@ -96,7 +65,7 @@ const cliDiscovery = (
 
 const defaultDiscoveries = [
   cliDiscovery("alpha"),
-  cliDiscovery("beta"),
+  cliDiscovery("beta", "missing-cli"),
   fakeDiscovery("gamma", {
     probeAuth: Effect.succeed(providerAuth({ status: "authenticated", account: "api-user" })),
   }),
@@ -104,10 +73,7 @@ const defaultDiscoveries = [
 
 const onPath = (command: string) => `/usr/local/bin/${command}`;
 
-const layerDiscovery = (
-  runProcess = run,
-  discoveries: ReadonlyArray<SourceControlProviderDiscoverySpec> = defaultDiscoveries,
-) =>
+const layerRegistry = (discoveries: ReadonlyArray<SourceControlProviderDiscoverySpec>) =>
   Layer.effect(
     SourceControlProviderRegistry.SourceControlProviderRegistry,
     SourceControlProviderRegistry.makeWithProviders(
@@ -118,15 +84,18 @@ const layerDiscovery = (
       })),
     ),
   ).pipe(
-    Layer.provideMerge(TestSourceControlHost.layer({ process: { run: runProcess } })),
+    Layer.provideMerge(TestSourceControlHost.layer({ process: { run } })),
     Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
-    Layer.provideMerge(Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({})),
-    Layer.provideMerge(Layer.mock(VcsProcess.VcsProcess)({ run: runProcess })),
+    Layer.provideMerge(VcsDriverRegistry.layer),
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-source-control-discovery-" }),
     ),
-    Layer.provideMerge(NodeServices.layer),
   );
+
+const layerDiscovery = layerRegistry(defaultDiscoveries).pipe(
+  Layer.provideMerge(Layer.succeed(VcsProcess.VcsProcess, VcsProcess.VcsProcess.of({ run }))),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 it.effect("reports every hosting integration in registry order with its sign-in", () =>
   Effect.gen(function* () {
@@ -173,22 +142,16 @@ it.effect("reports every hosting integration in registry order with its sign-in"
       ],
     );
   }).pipe(
-    Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery()))),
+    Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery))),
     Effect.provideService(SpawnExecutableResolution, onPath),
   ),
 );
 
 it.effect("reports implemented tools separately from locally available executables", () => {
-  const processMock = {
-    run: (input: VcsProcess.VcsProcessInput) =>
+  const vcsProcess = VcsProcess.VcsProcess.of({
+    run: (input) =>
       input.command === "git"
-        ? Effect.succeed({
-            exitCode: ChildProcessSpawner.ExitCode(0),
-            stdout: "git version 2.51.0\n",
-            stderr: "",
-            stdoutTruncated: false,
-            stderrTruncated: false,
-          })
+        ? Effect.succeed(TestSourceControlHost.processOutput("git version 2.51.0\n"))
         : Effect.fail(
             new VcsProcessSpawnError({
               operation: input.operation,
@@ -197,19 +160,11 @@ it.effect("reports implemented tools separately from locally available executabl
               cause: new Error(`${input.command} not found`),
             }),
           ),
-  } satisfies Partial<VcsProcess.VcsProcess["Service"]>;
+  });
   const layerTest = SourceControlDiscovery.layer.pipe(
-    Layer.provide(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-source-control-discovery-" }),
-    ),
-    Layer.provide(Layer.mock(VcsProcess.VcsProcess)(processMock)),
-    Layer.provide(
-      Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-        resolveLink: () => Effect.undefined,
-        discover: Effect.succeed([]),
-      }),
-    ),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provide(layerRegistry([])),
+    Layer.provide(Layer.succeed(VcsProcess.VcsProcess, vcsProcess)),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
   return Effect.gen(function* () {
     const discovery = yield* SourceControlDiscovery.SourceControlDiscovery;

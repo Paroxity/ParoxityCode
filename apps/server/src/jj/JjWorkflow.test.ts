@@ -1,12 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  IsoDateTime,
-  ProjectId,
-  ServerSettingsError,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts/settings";
+import { IsoDateTime, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

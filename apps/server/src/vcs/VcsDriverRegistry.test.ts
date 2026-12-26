@@ -5,8 +5,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ChildProcessSpawner } from "effect/process";
-import { CheckpointRef, ThreadId, VcsUnsupportedOperationError } from "@t3tools/contracts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { CheckpointRef, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 
 import * as JjVcsDriver from "./JjVcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
@@ -42,45 +43,41 @@ const DETECT_COMMAND = "rev-parse --is-inside-work-tree --show-toplevel --git-co
 
 describe("VcsDriverRegistry", () => {
   const makeDiskBackedLayer = (rootDir: string, calls: string[]) =>
-    Layer.effect(VcsDriverRegistry.VcsDriverRegistry, VcsDriverRegistry.make).pipe(
-      Layer.provide(JjVcsDriver.layer),
+    VcsDriverRegistry.layer.pipe(
       Layer.provide(
-        Layer.mock(VcsProjectConfig.VcsProjectConfig)({
-          resolveKind: (input) => Effect.succeed(input.requestedKind ?? "auto"),
-        }),
+        Layer.effect(
+          VcsProcess.VcsProcess,
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            return VcsProcess.VcsProcess.of({
+              run: (input) =>
+                Effect.gen(function* () {
+                  const command = normalizeGitArgs(input.args).join(" ");
+                  calls.push(command);
+                  let repoDir: string | null = input.cwd;
+                  while (repoDir !== null && !(yield* fs.exists(path.join(repoDir, ".git")))) {
+                    repoDir = repoDir === rootDir ? null : path.dirname(repoDir);
+                  }
+                  if (repoDir === null) {
+                    return {
+                      ...processOutput(""),
+                      exitCode: ChildProcessSpawner.ExitCode(128),
+                      stderr: "fatal: not a git repository",
+                    };
+                  }
+                  if (command === DETECT_COMMAND) {
+                    return processOutput(
+                      `true\n${repoDir}\n${path.relative(input.cwd, path.join(repoDir, ".git"))}\n`,
+                    );
+                  }
+                  return processOutput("");
+                }).pipe(Effect.orDie),
+            });
+          }),
+        ),
       ),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-      Layer.provide(
-        Layer.mock(VcsProcess.VcsProcess)({
-          run: (input) =>
-            Effect.gen(function* () {
-              const fs = yield* FileSystem.FileSystem;
-              const path = yield* Path.Path;
-              const command = normalizeGitArgs(input.args).join(" ");
-              calls.push(command);
-              let repoDir: string | null = input.cwd;
-              while (repoDir !== null && !(yield* fs.exists(path.join(repoDir, ".git")))) {
-                repoDir = repoDir === rootDir ? null : path.dirname(repoDir);
-              }
-              if (repoDir === null) {
-                return {
-                  ...processOutput(""),
-                  exitCode: ChildProcessSpawner.ExitCode(128),
-                  stderr: "fatal: not a git repository",
-                };
-              }
-              if (command === DETECT_COMMAND) {
-                return processOutput(
-                  `true\n${repoDir}\n${path.relative(input.cwd, path.join(repoDir, ".git"))}\n`,
-                );
-              }
-              return processOutput("");
-            }).pipe(
-              Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-              Effect.orDie,
-            ),
-        }),
-      ),
     );
 
   it.effect("skips plain Git facade detection without spawning processes", () =>
@@ -123,10 +120,17 @@ describe("VcsDriverRegistry", () => {
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
 
-        assert.equal(
-          (yield* registry.detect({ cwd: repoDir, requestedKind: "git" }))?.repository.rootPath,
-          repoDir,
+        const [preparation, foreground] = yield* Effect.all(
+          [
+            registry
+              .detect({ cwd: repoDir })
+              .pipe(Effect.provideService(VcsProcess.CheckpointPreparation, true)),
+            registry.detect({ cwd: repoDir, requestedKind: "git" }),
+          ],
+          { concurrency: "unbounded" },
         );
+        assert.equal(preparation?.repository.rootPath, repoDir);
+        assert.equal(foreground?.repository.rootPath, repoDir);
         assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
         // Auto-detection probes jj first, so it keeps its own cache entry apart from "git".
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 3);
@@ -140,9 +144,7 @@ describe("VcsDriverRegistry jj detection", () => {
     "auto-detects a colocated workspace as jj, ahead of git, with a cached version probe",
     () => {
       let processCalls = 0;
-      const layer = Layer.effect(VcsDriverRegistry.VcsDriverRegistry, VcsDriverRegistry.make).pipe(
-        Layer.provide(JjVcsDriver.layer),
-        Layer.provide(VcsProjectConfig.layer),
+      const layer = VcsDriverRegistry.layer.pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         Layer.provide(
           Layer.mock(VcsProcess.VcsProcess)({
@@ -165,6 +167,11 @@ describe("VcsDriverRegistry jj detection", () => {
         yield* fileSystem.makeDirectory(path.join(root, ".git"), { recursive: true });
 
         assert.isDefined(yield* registry.get("jj"));
+
+        const preparation = yield* registry
+          .detect({ cwd: root })
+          .pipe(Effect.provideService(VcsProcess.CheckpointPreparation, true));
+        assert.strictEqual(preparation?.kind, "jj");
 
         const detected = yield* registry.detect({ cwd: root });
         assert.strictEqual(detected?.kind, "jj");
@@ -754,14 +761,7 @@ it.effect("keeps colocated jj markers on Git when repository selection requests 
         });
       },
     });
-    const registryLayer = Layer.effect(
-      VcsDriverRegistry.VcsDriverRegistry,
-      VcsDriverRegistry.make,
-    ).pipe(
-      Layer.provide(JjVcsDriver.layer),
-      Layer.provide(VcsProjectConfig.layer),
-      Layer.provide(processLayer),
-    );
+    const registryLayer = VcsDriverRegistry.layer.pipe(Layer.provide(processLayer));
     const discoveryLayer = SourceControlDiscovery.layer.pipe(
       Layer.provide(registryLayer),
       Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-jj-dormancy-config-" })),

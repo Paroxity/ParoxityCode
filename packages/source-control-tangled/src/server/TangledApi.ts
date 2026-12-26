@@ -1,4 +1,4 @@
-import type { ChangeRequestState } from "@t3tools/contracts";
+import type { ChangeRequestState } from "@t3tools/contracts/sourceControl";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

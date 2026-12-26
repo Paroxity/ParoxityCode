@@ -7,7 +7,7 @@ import {
   type VcsError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import { PATCH_RENDER_PREFIX_ARGS } from "./GitVcsDriverCore.ts";
 import { colocatedGitCommand, jjCommand } from "./JjProcess.ts";
 import type { JjChange } from "./JjVcsDriver.ts";
@@ -226,6 +226,8 @@ export const makeJjCheckpointOps = (deps: JjCheckpointDeps): VcsDriver.VcsCheckp
     }),
     // A jj capture snapshots the working copy anyway, so there is no cheaper unchanged check.
     copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
+    // jj has no staging area, so a rewind has no index to put back.
+    saveIndex: () => Effect.succeed(Effect.void),
 
     restoreCheckpoint: Effect.fn("JjVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
       const operation = "JjVcsDriver.checkpoints.restoreCheckpoint";

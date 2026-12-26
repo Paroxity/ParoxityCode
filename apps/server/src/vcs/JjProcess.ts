@@ -1,13 +1,12 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { GitCommandError, GitCommandFailureReason } from "@t3tools/contracts/git";
 import {
-  GitCommandError,
-  GitCommandFailureReason,
   type VcsError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import { classifyGitFailure, STATUS_UPSTREAM_REFRESH_ENV } from "./GitVcsDriverCore.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 

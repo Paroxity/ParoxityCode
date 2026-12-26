@@ -8,7 +8,7 @@ import {
   type GitManagerServiceError,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@t3tools/source-control-core/shared/definition";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";

@@ -1,10 +1,10 @@
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { PullRequestDiffParams } from "./usePullRequestDiff";
 
 /** Names the diff a screen shows, for its title and for keys that must not mix two diffs. */
-export function pullRequestDiffScope(params: PullRequestDiffParams, resolve: MessageResolver = m) {
+export function pullRequestDiffScope(params: PullRequestDiffParams, resolve: MessageResolver) {
   const { commit, round } = params;
   if (commit) return { key: commit, title: resolve(msg("Commit changes")) };
   if (round?.since !== undefined)

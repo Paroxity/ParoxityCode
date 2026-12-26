@@ -1,7 +1,7 @@
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as Effect from "effect/Effect";
 
-import { GitCommandError, type VcsPullResult } from "@t3tools/contracts";
+import { GitCommandError, type VcsPullResult } from "@t3tools/contracts/git";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 
 import type { VcsWorkflowOps } from "../git/GitWorkflowService.ts";

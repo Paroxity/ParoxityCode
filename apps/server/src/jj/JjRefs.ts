@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import type { GitCommandError, VcsRef } from "@t3tools/contracts";
+import type { GitCommandError, VcsRef } from "@t3tools/contracts/git";
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
 
 import type { VcsWorkflowOps } from "../git/GitWorkflowService.ts";

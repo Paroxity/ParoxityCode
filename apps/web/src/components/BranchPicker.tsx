@@ -1,5 +1,5 @@
 import { useLegendListRef } from "~/hooks/useLegendListRef";
-import type { VcsRef } from "@t3tools/contracts";
+import type { VcsRef } from "@t3tools/contracts/git";
 import { getVcsTerminology, type VcsTerminology } from "@t3tools/shared/vcs";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -112,6 +112,8 @@ export function BranchPicker({
       {children}
       <ComboboxPopup {...popupProps}>
         <ComboboxSearchInput
+          dir="ltr"
+          pending={isLoadingRefs || isFetchingNextPage}
           placeholder={terminology.kind === "jj" ? gt`Search bookmarks...` : gt`Search refs...`}
           value={query}
           onChange={(event) => {
@@ -133,11 +135,19 @@ export function BranchPicker({
           }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!isLoadingRefs ? (
-            <ComboboxEmpty>
-              {terminology.kind === "jj" ? <T>No bookmarks found.</T> : <T>No refs found.</T>}
-            </ComboboxEmpty>
-          ) : null}
+          <ComboboxEmpty>
+            {terminology.kind === "jj" ? (
+              isLoadingRefs ? (
+                gt`Loading bookmarks...`
+              ) : (
+                <T>No bookmarks found.</T>
+              )
+            ) : isLoadingRefs ? (
+              gt`Loading refs...`
+            ) : (
+              <T>No refs found.</T>
+            )}
+          </ComboboxEmpty>
           <div className="relative flex min-h-0 w-full max-h-56 flex-1 flex-col overflow-hidden">
             <ComboboxListVirtualized className="flex size-full min-h-0 min-w-0 flex-col">
               <LegendList<string>
@@ -210,7 +220,11 @@ export function BranchPicker({
             />
           ) : null}
           {notice ? <ComboboxStatus>{notice}</ComboboxStatus> : null}
-          {statusText ? <ComboboxStatus>{statusText}</ComboboxStatus> : null}
+          {isFetchingNextPage ? (
+            <ComboboxStatus>{gt`Loading more refs...`}</ComboboxStatus>
+          ) : statusText ? (
+            <ComboboxStatus>{statusText}</ComboboxStatus>
+          ) : null}
         </div>
       </ComboboxPopup>
     </Combobox>

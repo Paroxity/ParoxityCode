@@ -1,24 +1,24 @@
 import {
   AuthAccessWriteScope,
+  AuthMcpRegistrationError,
+  AuthMcpTokenError,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  MCP_PEER_LINK_SOFTWARE_ID,
+  mcpClientScopes,
+  parseMcpApprovalCode,
   type AuthMcpApprovalDecision,
   type AuthMcpAuthorizationRequest,
   type AuthMcpAuthorizationServerMetadata,
   type AuthMcpClientRegistration,
   type AuthMcpProtectedResourceMetadata,
-  AuthMcpRegistrationError,
-  AuthMcpTokenError,
   type AuthMcpTokenRequest,
   type AuthMcpTokenResult,
   type AuthMcpClientAccess,
   type AuthEnvironmentScope,
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  managedCapabilityDenial,
-  MCP_PEER_LINK_SOFTWARE_ID,
-  mcpClientScopes,
-  parseMcpApprovalCode,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import {
   oauthRedirectMatches,
@@ -36,11 +36,13 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
@@ -67,6 +69,7 @@ const MAX_REDIRECT_URI_LENGTH = 512;
 const MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS = 5;
 const MAX_CLIENT_ID_LENGTH = 10_240;
 const DEFAULT_CLIENT_NAME = "MCP client";
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 
@@ -386,7 +389,10 @@ const make = Effect.gen(function* () {
     const client = yield* parseClientId(request.client_id ?? "");
     if (client === undefined) {
       return yield* new McpOAuthPageError({
-        description: "This sign-in link names an unknown app. Start the sign-in again from it.",
+        // A local link opened on another computer reaches that computer's own server.
+        description: LOOPBACK_HOSTNAMES.has(new URL(urls.issuer).hostname)
+          ? "This T3 Code server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
+          : "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
     }
     if (client.peerLink && linksDisabled !== undefined) {
@@ -638,6 +644,10 @@ export const layerMcpClientAuthenticator = Layer.effect(
         ),
       ),
     );
+    const connectAllowed = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
+    // Without T3 Connect the hosted app cannot reach this server; link to the origin the client used.
+    const threadLinkOrigin = (request: HttpServerRequest.HttpServerRequest) =>
+      connectAllowed ? hostedAppUrl : requestUrls(request).issuer;
     return McpHttpServer.McpClientAuthenticator.of({
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
@@ -654,7 +664,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   access: client.access,
                   linked: client.peerLink,
                   linkExpiresAt: client.linkExpiresAt,
-                  ...(client.peerLink ? {} : { hostedAppUrl }),
+                  ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
                 },
                 capabilities: new Set<McpInvocationContext.McpCapability>([
                   "orchestration",

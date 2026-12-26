@@ -1,32 +1,26 @@
-import {
-  GitCommandError,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type VcsRef,
-  type ProjectId,
-  type WorktreeSubmodules,
-} from "@t3tools/contracts";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import { GitCommandError, type VcsRef } from "@t3tools/contracts/git";
+import { gitCommandErrorDetail, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import type { VcsTerminology } from "@t3tools/shared/vcs";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { type M, mSource, msg } from "gt-react";
 import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
 export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
 
 const isGitCommandError = Schema.is(GitCommandError);
 
-// A toast clamps to a few lines, so Git failures show their sanitized detail
-// rather than the message's operation and cwd prefix.
-export function toBranchActionErrorMessage(error: unknown): string {
-  if (isGitCommandError(error)) {
-    return error.reason === undefined ? error.detail : `${error.detail} (${error.reason})`;
-  }
-  return thrownErrorMessage(error, m) ?? m(msg("An error occurred."));
+export function toBranchActionErrorMessage(error: unknown, m: M): string {
+  // The server's unsupported-repository detail is a full sentence meant for the user.
+  if (isGitCommandError(error) && error.reason === "unsupported_repository") return error.detail;
+  return (
+    gitCommandErrorDetail(error) ?? thrownErrorMessage(error, m) ?? m(msg("An error occurred."))
+  );
 }
 
 export interface EnvironmentOption {
@@ -59,7 +53,7 @@ export function resolveEnvironmentOptionLabel(
     runtimeLabel?: string | null;
     savedLabel?: string | null;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const runtimeLabel = normalizeDisplayLabel(input.runtimeLabel);
   const savedLabel = normalizeDisplayLabel(input.savedLabel);
@@ -123,7 +117,7 @@ export function resolveContextStripLabelsCompact(input: {
 
 export function resolveEnvModeLabel(
   mode: EnvMode,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
   terminology?: VcsTerminology,
 ): string {
   if (terminology?.kind === "jj") {
@@ -143,7 +137,7 @@ export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {
 export function resolveCurrentWorkspaceLabel(
   activeWorktreePath: string | null,
   terminology: VcsTerminology,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (!activeWorktreePath) return resolveEnvModeLabel("local", resolve, terminology);
   return terminology.kind === "jj"
@@ -155,7 +149,7 @@ export function resolveLockedWorkspaceLabel(
   activeWorktreePath: string | null,
   effectiveEnvMode: EnvMode,
   terminology: VcsTerminology,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const jj = terminology.kind === "jj";
   if (activeWorktreePath) {
@@ -209,7 +203,7 @@ export function resolvePreviousWorktreeSeed(input: {
 export function resolvePreviousWorktreeLabel(
   seed: PreviousWorktreeSeed,
   terminology: VcsTerminology,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (terminology.kind === "jj") {
     return seed.branch
@@ -267,14 +261,14 @@ export function resolveBranchToolbarValue(input: {
   envMode: EnvMode;
   activeWorktreePath: string | null;
   activeThreadBranch: string | null;
-  /** `null` when the checkout has a detached HEAD, `undefined` until its status is known. */
-  currentGitBranch: string | null | undefined;
+  /** From `resolveCheckoutBranch`: `null` when the checkout has a detached HEAD. */
+  currentGitBranch: string | null;
 }): string | null {
   const { envMode, activeWorktreePath, activeThreadBranch, currentGitBranch } = input;
   if (envMode === "worktree" && !activeWorktreePath) {
-    return activeThreadBranch ?? currentGitBranch ?? null;
+    return activeThreadBranch ?? currentGitBranch;
   }
-  return currentGitBranch === undefined ? activeThreadBranch : currentGitBranch;
+  return currentGitBranch;
 }
 
 export interface BranchHold {
@@ -282,7 +276,7 @@ export interface BranchHold {
   readonly environmentId: EnvironmentId;
   /**
    * Each checkout the thread can show before it catches up, with the branch its status reported
-   * before the switch. A move from a worktree to the project root lists both.
+   * before the switch. A draft's move from a worktree to the project root lists both.
    */
   readonly checkouts: ReadonlyArray<{ readonly cwd: string; readonly replaces: string | null }>;
 }
@@ -326,7 +320,7 @@ export function resolveBranchTriggerLabel(
     startFromOrigin: boolean;
     terminology?: VcsTerminology;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const {
     activeWorktreePath,
@@ -374,16 +368,20 @@ export function resolveLocalCheckoutBranchMismatch(input: {
 }
 
 /**
- * Keeps a picked ref's worktree claim only when a read in that worktree finds it checked out.
- * `freshRead` is `null` when the read failed.
+ * Keeps a picked ref's worktree claim only when a read in that worktree still finds it held
+ * there: checked out, or being rebased or bisected. `freshRead` is `null` when the read failed.
  */
 export function resolveConfirmedSelectedRef(
   listedRef: VcsRef,
   freshRead: { readonly refs: ReadonlyArray<VcsRef> } | null,
 ): VcsRef {
   const checkedOut =
-    freshRead?.refs.some((ref) => ref.name === listedRef.name && !ref.isRemote && ref.current) ??
-    false;
+    freshRead?.refs.some(
+      (ref) =>
+        ref.name === listedRef.name &&
+        !ref.isRemote &&
+        (ref.current || ref.worktreePath === listedRef.worktreePath),
+    ) ?? false;
   return checkedOut ? listedRef : { ...listedRef, worktreePath: null };
 }
 

@@ -21,6 +21,37 @@ setCustomExtension("cuh", "cuda");
 // Blood (package.blood and workspace.blood too) has a T3 lexer: web registers it, mobile builds it in.
 setCustomExtension("blood", "blood");
 
+// Pierre maps these to no language, though Highlights bundles a lexer for each.
+for (const extension of ["hxx", "ipp", "tpp", "inl"]) {
+  setCustomExtension(extension, "cpp");
+}
+setCustomExtension("gradle", "groovy");
+setCustomExtension("edn", "clojure");
+setCustomExtension("mustache", "handlebars");
+setCustomExtension("csx", "csharp");
+
+// XML formats Pierre maps to no language, so their diffs and previews showed as plain text.
+for (const extension of [
+  "svg",
+  "csproj",
+  "fsproj",
+  "vbproj",
+  "props",
+  "targets",
+  "nuspec",
+  "resx",
+  "xaml",
+  "plist",
+  "storyboard",
+  "xib",
+  "xsd",
+  "wsdl",
+  "kml",
+  "gpx",
+]) {
+  setCustomExtension(extension, "xml");
+}
+
 // Extensions are matched case-sensitively, so MAIN.PY or DATA.JSON would show as plain text.
 const knownExtensions = { ...EXTENSION_TO_FILE_FORMAT, ...getCustomExtensionsMap() };
 for (const [extension, language] of Object.entries(knownExtensions)) {

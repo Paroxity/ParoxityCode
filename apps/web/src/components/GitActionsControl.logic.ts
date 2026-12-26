@@ -1,15 +1,15 @@
 import type {
   GitRunStackedActionResult,
   GitStackedAction,
-  PullRequestChangeBreakdown,
-  ReviewDiffPreviewSource,
   VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type { PullRequestChangeBreakdown } from "@t3tools/contracts/pullRequest";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { summarizeChangedFiles } from "@t3tools/shared/changedFileKind";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import { resolveVcsUnsupportedReason, type VcsTerminology } from "@t3tools/shared/vcs";
-import { msg, select } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource, msg, select } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -81,7 +81,7 @@ export function resolveGitActionProgressPresentation(
     readonly phaseStartedAtMs: number | null;
     readonly hookStartedAtMs: number | null;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitActionProgressPresentation | null {
   if (
     !input.isRunning ||
@@ -111,7 +111,7 @@ export function resolveGitActionProgressPresentation(
 export function formatGitActionElapsed(
   startedAtMs: number | null,
   nowMs: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (startedAtMs === null) {
     return null;
@@ -131,7 +131,7 @@ export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
   hasPrimaryRemote = true,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitActionMenuItem[] {
   const term = changeRequestTermKind(changeRequestTerminologyFor(gitStatus));
   return resolveGitMenuItemStates(gitStatus, isBusy, hasPrimaryRemote, WEB_GIT_ACTION_POLICY).map(
@@ -165,7 +165,7 @@ export function getMenuActionDisabledReason(
     isBusy: boolean;
     hasPrimaryRemote: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const reason = resolveGitActionDisabledReason({
     item,
@@ -266,7 +266,7 @@ export function resolveQuickAction(
   isBusy: boolean,
   isDefaultRef = false,
   hasPrimaryRemote = true,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitQuickAction {
   const state = resolveGitQuickActionState(
     gitStatus,
@@ -382,7 +382,7 @@ export function resolveDefaultBranchActionDialogCopy(
     terminology: ChangeRequestTerminology;
     vcsTerminology?: VcsTerminology;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): DefaultBranchActionDialogCopy {
   const branch = input.branchName;
   const term = changeRequestTermKind(input.terminology);
@@ -497,7 +497,7 @@ export function resolveFeatureBranchUnavailableReason(
     hasWorkingTreeChanges: boolean;
     vcsTerminology?: VcsTerminology;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const jj = input.vcsTerminology?.kind === "jj";
   if (!input.hasWorkingTreeChanges) {

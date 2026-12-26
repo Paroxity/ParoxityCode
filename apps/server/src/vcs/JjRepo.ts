@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 
-import { type VcsError, VcsRepositoryDetectionError } from "@t3tools/contracts";
+import { type VcsError, VcsRepositoryDetectionError } from "@t3tools/contracts/vcs";
 
 export type VcsMarker = "jj" | "git";
 

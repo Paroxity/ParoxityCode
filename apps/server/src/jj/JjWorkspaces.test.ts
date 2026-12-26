@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { GitCommandError, VcsUnsupportedOperationError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
+import { VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1262,7 +1263,7 @@ describeJj("JjWorkspaces.removeWorktree", () => {
 });
 
 describeJj("JjWorkspaces.pruneWorktrees", () => {
-  it.effect("reclaims a T3 workspace whose directory is gone and keeps the user's own", () =>
+  it.effect("forgets only the workspace it was asked for, by path or by bookmark", () =>
     withRepo(({ driver, fileSystem, ops, path, root }) =>
       Effect.gen(function* () {
         const created = yield* ops.createWorktree({
@@ -1271,18 +1272,45 @@ describeJj("JjWorkspaces.pruneWorktrees", () => {
           newRefName: "feat/pruned",
           path: null,
         });
+        const byBookmark = yield* ops.createWorktree({
+          cwd: root,
+          refName: "main",
+          newRefName: "feat/moved",
+          path: null,
+        });
+        // Stands in for a workspace on a drive that is away: missing, but not the one asked for.
+        const away = yield* ops.createWorktree({
+          cwd: root,
+          refName: "main",
+          newRefName: "feat/away",
+          path: null,
+        });
         const userWorkspace = path.join(root, "..", "mine");
         yield* runJj(root, ["workspace", "add", "--name", "mine", userWorkspace]);
 
-        yield* fileSystem.remove(created.worktree.path, { recursive: true });
-        yield* fileSystem.remove(userWorkspace, { recursive: true });
+        for (const missing of [
+          created.worktree.path,
+          byBookmark.worktree.path,
+          away.worktree.path,
+          userWorkspace,
+        ]) {
+          yield* fileSystem.remove(missing, { recursive: true });
+        }
 
-        yield* ops.pruneWorktrees({ cwd: root });
+        yield* ops.pruneWorktrees({
+          cwd: root,
+          path: created.worktree.path,
+          branch: "feat/moved",
+        });
 
         const workspaces = yield* driver.listWorkspaces(root);
-        assert.isUndefined(
-          workspaces.find((workspace) => workspace.name === workspaceNameForRef("feat/pruned")),
-        );
+        const names = workspaces.map((workspace) => workspace.name);
+        assert.notInclude(names, workspaceNameForRef("feat/pruned"));
+        assert.notInclude(names, workspaceNameForRef("feat/moved"));
+        assert.include(names, workspaceNameForRef("feat/away"));
+        const worktrees = yield* runGit(root, ["worktree", "list", "--porcelain"]);
+        assert.notInclude(worktrees, path.basename(created.worktree.path));
+        assert.include(worktrees, path.basename(away.worktree.path));
         assert.isDefined(workspaces.find((workspace) => workspace.name === "mine"));
       }),
     ),

@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
 
-import { VcsUnsupportedOperationError } from "@t3tools/contracts";
+import { VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 import { localBookmarkRevset } from "./JjRevset.ts";
 import type { JjSegmentRow, JjVcsDriverShape, JjWorkspace } from "./JjVcsDriver.ts";
 

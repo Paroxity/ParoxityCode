@@ -1,21 +1,18 @@
 import {
   GitManagerError,
-  SourceControlProviderError,
   type GitCommandError,
   type GitActionProgressEvent,
   type GitRunStackedActionResult,
   type GitStackedAction,
   type GitManagerServiceError,
-  type ModelSelection,
-  type ProjectId,
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
-  type SourceControlWritingStyleSettings,
   type TextGenerationError,
-  type ThreadId,
-  type ChangeRequest,
-  trimAsciiWhitespace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import { SourceControlProviderError, type ChangeRequest } from "@t3tools/contracts/sourceControl";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProjectId, type ThreadId, trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { type SourceControlWritingStyleSettings } from "@t3tools/contracts/settings";
 import {
   historicalMessage,
   renderHistory,
@@ -27,7 +24,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ByteSize from "effect/ByteSize";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -36,6 +35,7 @@ import {
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import type { ChangeRequestTerminology } from "@t3tools/source-control-core/shared/definition";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
@@ -326,7 +326,7 @@ export function toPullRequestInfo(summary: ChangeRequest): PullRequestInfo {
     headRefName: summary.headRefName,
     ...(summary.headSha !== undefined ? { headSha: summary.headSha } : {}),
     state: summary.state ?? "open",
-    ...(summary.isDraft === true ? { isDraft: true } : {}),
+    ...(summary.isDraft !== undefined ? { isDraft: summary.isDraft } : {}),
     closedAt: summary.closedAt ?? null,
     mergedAt: summary.mergedAt ?? null,
     updatedAt: summary.updatedAt,
@@ -352,23 +352,6 @@ function shortenSha(sha: string | undefined): string | null {
   return sha.slice(0, SHORT_SHA_LENGTH);
 }
 
-const textGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-// Cut at a grapheme boundary: never a mark off its letter, half a flag or a joined emoji.
-export function cutText(value: string, end: number): string {
-  const boundaries = [0];
-  for (const { index, segment } of textGraphemes.segment(value)) {
-    if (index + segment.length > end) break;
-    boundaries.push(index + segment.length);
-  }
-  // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
-  let cut = boundaries.pop() ?? 0;
-  while (cut > 0 && /^\p{M}/u.test(value.slice(cut, cut + 2))) {
-    cut = boundaries.pop() ?? 0;
-  }
-  return value.slice(0, cut);
-}
-
 function truncateText(
   value: string | undefined,
   maxLength = TOAST_DESCRIPTION_MAX,
@@ -376,7 +359,7 @@ function truncateText(
   if (!value) return undefined;
   if (value.length <= maxLength) return value;
   if (maxLength <= 3) return "...".slice(0, maxLength);
-  return `${cutText(value, Math.max(0, maxLength - 3)).trimEnd()}...`;
+  return `${graphemePrefix(value, maxLength - 3).trimEnd()}...`;
 }
 
 function withDescription(title: string, description: string | undefined) {
@@ -608,7 +591,15 @@ const readRecentCommitSubjects = (
   executeGit({
     operation: "GitManager.readRecentCommitSubjects",
     cwd,
-    args: ["log", "-n", "20", "--no-merges", "--no-show-signature", "--pretty=format:%s"],
+    args: [
+      "log",
+      "-n",
+      "20",
+      "--no-merges",
+      "--no-show-signature",
+      "--encoding=UTF-8",
+      "--pretty=format:%s",
+    ],
   }).pipe(
     Effect.map((result) =>
       result.stdout
@@ -672,17 +663,53 @@ const resolveStylePolicy = Effect.fn("GitManager.resolveStylePolicy")(function* 
   }
 });
 
-// Git fetches from a remote's first URL; `config --get` returns the last of several.
-const readRemoteUrl = (executeGit: ExecuteGit, cwd: string, remoteName: string) =>
-  executeGit({
-    operation: "GitManager.readRemoteUrl",
-    cwd,
-    args: ["config", "--get-all", `remote.${remoteName}.url`],
-    allowNonZeroExit: true,
-  }).pipe(
-    Effect.map((result) => result.stdout.split("\n", 1)[0]?.trim() || null),
-    Effect.orElseSucceed(() => null),
-  );
+// Git fetches from the first configured URL; from Git 2.46 an empty value clears the ones before it.
+function configuredFetchUrl(urls: readonly string[], emptyResets: boolean): string | null {
+  const start = emptyResets ? urls.lastIndexOf("") + 1 : 0;
+  return urls[start]?.split("\n", 1)[0]?.trim() || null;
+}
+
+const gitResetsRemoteUrls = (versionOutput: string): boolean => {
+  const match = /^git version (\d+)\.(\d+)/.exec(versionOutput);
+  if (match === null) return false;
+  const major = Number(match[1]);
+  return major > 2 || (major === 2 && Number(match[2]) >= 46);
+};
+
+/** Reads the URL Git fetches a remote from. The Git version is asked for once, only when it matters. */
+export const makeRemoteUrlReads = (executeGit: ExecuteGit) => {
+  let emptyRemoteUrlResets: boolean | undefined;
+  const fetchUrlFrom = Effect.fn("GitManager.fetchUrlFrom")(function* (
+    cwd: string,
+    urls: readonly string[],
+  ) {
+    if (!urls.includes("")) return configuredFetchUrl(urls, false);
+    if (emptyRemoteUrlResets === undefined) {
+      const version = yield* executeGit({
+        operation: "GitManager.gitVersion",
+        cwd,
+        args: ["version"],
+      }).pipe(Effect.option);
+      if (Option.isNone(version)) return configuredFetchUrl(urls, false);
+      emptyRemoteUrlResets = gitResetsRemoteUrls(version.value.stdout);
+    }
+    return configuredFetchUrl(urls, emptyRemoteUrlResets);
+  });
+  const readRemoteUrl = (cwd: string, remoteName: string) =>
+    executeGit({
+      operation: "GitManager.readRemoteUrl",
+      cwd,
+      args: ["config", "-z", "--get-all", `remote.${remoteName}.url`],
+      allowNonZeroExit: true,
+    }).pipe(
+      Effect.flatMap((result) =>
+        result.stdoutTruncated
+          ? Effect.succeed(null)
+          : fetchUrlFrom(cwd, result.stdout.split("\0").slice(0, -1)),
+      ),
+    );
+  return { fetchUrlFrom, readRemoteUrl };
+};
 
 /** Remote reads a caller can share across one lookup instead of reading Git each time. */
 export interface BranchHeadLookups {
@@ -691,7 +718,10 @@ export interface BranchHeadLookups {
 }
 
 const directBranchHeadLookups = (executeGit: ExecuteGit): BranchHeadLookups => ({
-  readRemoteUrl: (cwd, remoteName) => readRemoteUrl(executeGit, cwd, remoteName),
+  readRemoteUrl: Function.flow(
+    makeRemoteUrlReads(executeGit).readRemoteUrl,
+    Effect.orElseSucceed(() => null),
+  ),
   readRemoteNames: (cwd) =>
     executeGit({
       operation: "GitManager.resolveBranchHeadContext.remotes",
@@ -795,6 +825,24 @@ const targetsRemote = Effect.fn("targetsRemote")(function* (
   });
 });
 
+// A short tracking ref that still starts with "refs/remotes/" does not show where the remote's
+// name ends, so the branch's own configuration names the remote branch.
+const readUpstreamBranchName = Effect.fn("readUpstreamBranchName")(function* (
+  readConfigValue: ReadConfigValue,
+  cwd: string,
+  branch: string,
+  upstreamRef: string,
+  remoteName: string | null,
+) {
+  const mergeRef = upstreamRef.startsWith("refs/remotes/")
+    ? yield* readConfigValue(cwd, `branch.${branch}.merge`)
+    : null;
+  return mergeRef?.startsWith("refs/heads/")
+    ? mergeRef.slice("refs/heads/".length)
+    : extractBranchNameFromRemoteRef(upstreamRef, { remoteName });
+});
+
+// An explicit `remoteName` comes with an `upstreamRef` built as `${remoteName}/${branchName}`.
 export const resolveBranchHeadContext = Effect.fn("resolveBranchHeadContext")(function* (
   readConfigValue: ReadConfigValue,
   executeGit: ExecuteGit,
@@ -807,7 +855,15 @@ export const resolveBranchHeadContext = Effect.fn("resolveBranchHeadContext")(fu
   const remoteName = publishedRemoteName(branchRemote);
   const headBranchFromUpstream =
     details.upstreamRef && branchRemote !== "."
-      ? extractBranchNameFromRemoteRef(details.upstreamRef, { remoteName })
+      ? details.remoteName
+        ? details.upstreamRef.slice(details.remoteName.length + 1)
+        : yield* readUpstreamBranchName(
+            readConfigValue,
+            cwd,
+            details.branch,
+            details.upstreamRef,
+            remoteName,
+          )
       : "";
   const headBranch = headBranchFromUpstream.length > 0 ? headBranchFromUpstream : details.branch;
   const shouldProbeLocalBranchSelector =
@@ -819,9 +875,9 @@ export const resolveBranchHeadContext = Effect.fn("resolveBranchHeadContext")(fu
     remoteName,
   );
 
-  // With no origin to compare against, the only remote is the repository gh targets
-  // unless GH_REPO or `gh repo set-default` (gh-resolved) names another, so a branch on it
-  // is not a fork. With several remotes, or with that other target, it may still be a fork.
+  // With no origin to compare against, the only remote is the repository change requests
+  // are created in unless the host's own configuration names another, so a branch on it is
+  // not a fork. With several remotes, or with that other target, it may still be a fork.
   const isOnlyRemote =
     remoteName !== null &&
     remoteName !== "origin" &&
@@ -1004,6 +1060,11 @@ export interface ChangeRequestVcsReads {
   }) => Effect.Effect<{ readonly commitSha: string }, GitCommandError>;
 }
 
+const nullableConfigValue =
+  (reads: Pick<ChangeRequestVcsReads, "readConfigValue">): ReadConfigValue =>
+  (cwd, key) =>
+    reads.readConfigValue(cwd, key).pipe(Effect.orElseSucceed(() => null));
+
 export const resolvePrBase = Effect.fn("resolvePrBase")(function* (
   reads: ChangeRequestVcsReads,
   cwd: string,
@@ -1044,9 +1105,13 @@ export const resolvePrBase = Effect.fn("resolvePrBase")(function* (
   }
 
   if (upstreamRef && !headContext.isCrossRepository) {
-    const upstreamBranch = extractBranchNameFromRemoteRef(upstreamRef, {
-      remoteName: headContext.remoteName,
-    });
+    const upstreamBranch = yield* readUpstreamBranchName(
+      nullableConfigValue(reads),
+      cwd,
+      branch,
+      upstreamRef,
+      headContext.remoteName,
+    );
     if (upstreamBranch.length > 0 && upstreamBranch !== branch) {
       return { baseBranch: upstreamBranch, baseRef: upstreamBranch };
     }
@@ -1169,21 +1234,19 @@ const readThreadContext = Effect.fnUntraced(
     if (threadId === undefined) return NO_THREAD_CONTEXT;
     const threads = yield* ProjectionStore.ProjectionStoreV2;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-    const { thread, runs, visibleTurnItems } = yield* threads.getThreadProjection(threadId);
+    const { thread, runs, visibleItems, history, unreadItems } =
+      yield* threads.getPullRequestThreadContext(threadId);
     const selected = selectHistory({
-      messages: visibleTurnItems.flatMap(
-        ({ item }) => historicalMessage(limitCommandOutput(item)) ?? [],
-      ),
+      messages: history.flatMap((item) => historicalMessage(limitCommandOutput(item)) ?? []),
       coverage: "Digest of the thread that made this change, oldest first.",
+      omittedItems: unreadItems,
       budget: PR_THREAD_CONTEXT_BYTES,
     });
     // A thread can switch models mid-way, and a fork inherits its ancestors' history; credit
     // every model behind a turn still visible here. Ancestor runs are best-effort.
-    const visibleRunIds = new Set(visibleTurnItems.flatMap(({ item }) => item.runId ?? []));
+    const visibleRunIds = new Set(visibleItems.flatMap((item) => item.runId ?? []));
     const ancestorRuns = yield* Effect.forEach(
-      new Set(
-        visibleTurnItems.flatMap(({ item }) => (item.threadId === threadId ? [] : item.threadId)),
-      ),
+      new Set(visibleItems.flatMap((item) => (item.threadId === threadId ? [] : item.threadId))),
       (ancestorId) =>
         threads.getThreadRecords(ancestorId, ["runs"]).pipe(
           Effect.map((records) => records.runs),
@@ -1305,38 +1368,63 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
           detail: "Current branch has not been pushed. Push before creating a PR.",
         });
 
+  const lookups = directBranchHeadLookups(reads.executeGit);
   const headContext = yield* resolveBranchHeadContext(
-    (configCwd, key) =>
-      reads.readConfigValue(configCwd, key).pipe(Effect.orElseSucceed(() => null)),
+    nullableConfigValue(reads),
     reads.executeGit,
     cwd,
     // A separate push remote receives the commits while the branch keeps tracking its upstream.
     headRef ? { branch, ...headRef } : { branch, upstreamRef: reads.upstreamRef },
+    lookups,
   );
 
+  // Returning an existing PR needs no base lookup. Cancel the speculative read on early return.
+  const resolveBase =
+    input.requestedBase === undefined
+      ? yield* resolvePrBase(reads, cwd, branch, reads.upstreamRef, headContext).pipe(
+          Effect.forkScoped,
+          Effect.map(Fiber.join),
+        )
+      : Effect.succeed({ baseBranch: input.requestedBase, baseRef: input.requestedBase });
   // A head can have open PRs into several bases; only one into the requested base is this PR.
-  const existing = yield* findOpenPr(
+  const findExisting = findOpenPr(
     reads.providerCwd,
     headContext,
-    (remoteCwd, remoteName) => readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
+    lookups.readRemoteUrl,
     undefined,
     input.requestedBase,
+  ).pipe(
+    Effect.map((existing) =>
+      existing === null
+        ? null
+        : {
+            status: "opened_existing" as const,
+            url: existing.url,
+            number: existing.number,
+            baseBranch: existing.baseRefName,
+            headBranch: existing.headRefName,
+            title: existing.title,
+          },
+    ),
   );
-  if (existing) {
-    return {
-      status: "opened_existing" as const,
-      url: existing.url,
-      number: existing.number,
-      baseBranch: existing.baseRefName,
-      headBranch: existing.headRefName,
-      title: existing.title,
-    };
-  }
-
   // A PR opened from the remote branch would leave out commits not pushed yet. The ahead
   // count is against the upstream, which a push to a separate push remote leaves behind.
   const aheadCount = reads.aheadCount ?? 0;
-  if (reads.hasUpstream && !input.pushRemoteRef && aheadCount > 0) {
+  const hasUnpushedCommits = reads.hasUpstream && !input.pushRemoteRef && aheadCount > 0;
+  // The host refuses a duplicate only for the same base, and only where it holds the head.
+  const hostRefusesDuplicate =
+    provider.refusesDuplicateChangeRequests === true &&
+    input.requestedBase !== undefined &&
+    !hasUnpushedCommits &&
+    (yield* branchChangeRequestProvider(
+      reads.providerCwd,
+      headContext.remoteName,
+      lookups.readRemoteUrl,
+    )).kind === provider.kind;
+  const existing = hostRefusesDuplicate ? null : yield* findExisting;
+  if (existing) return existing;
+
+  if (hasUnpushedCommits) {
     return yield* new GitManagerError({
       operation: "runPrStep",
       cwd,
@@ -1344,12 +1432,11 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
       detail: `The branch has ${aheadCount} unpushed commit${aheadCount === 1 ? "" : "s"}. Push before opening the PR.`,
     });
   }
-  const resolved = yield* resolvePrBase(reads, cwd, branch, reads.upstreamRef, headContext);
-  const baseBranch = input.requestedBase ?? resolved.baseBranch;
+  const { baseBranch, baseRef } = yield* resolveBase;
   const generated = yield* input.content({
     provider,
     baseBranch,
-    baseRef: input.requestedBase ?? resolved.baseRef,
+    baseRef,
     headBranch: headContext.headBranch,
   });
 
@@ -1382,7 +1469,7 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     phase: "pr",
     label: `Creating ${terms.singular}...`,
   });
-  yield* provider
+  const creating = provider
     .createChangeRequest({
       cwd: reads.providerCwd,
       baseRefName: baseBranch,
@@ -1403,21 +1490,41 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     })
     .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
 
-  // The PR already exists at this point, so a failed lookup only loses its metadata.
-  const created = yield* findOpenPr(
-    reads.providerCwd,
-    headContext,
-    (remoteCwd, remoteName) => readRemoteUrl(reads.executeGit, remoteCwd, remoteName),
-    undefined,
-    baseBranch,
-  ).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("GitManager.runPrStep lookup after create failed", {
-        provider: provider.kind,
-        errorTag: error._tag,
-      }).pipe(Effect.as(null)),
+  const { answered, found } = yield* creating.pipe(
+    Effect.map((answered) => ({ answered, found: null })),
+    Effect.catch((refusal) =>
+      hostRefusesDuplicate
+        ? findExisting.pipe(
+            Effect.orElseSucceed(() => null),
+            Effect.filterOrFail(
+              (found) => found !== null,
+              () => refusal,
+            ),
+            Effect.map((found) => ({ answered: undefined, found })),
+          )
+        : Effect.fail(refusal),
     ),
   );
+  if (found) return found;
+
+  // The PR already exists at this point, so a failed lookup only loses its metadata.
+  const created =
+    answered === undefined
+      ? yield* findOpenPr(
+          reads.providerCwd,
+          headContext,
+          lookups.readRemoteUrl,
+          undefined,
+          baseBranch,
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("GitManager.runPrStep lookup after create failed", {
+              provider: provider.kind,
+              errorTag: error._tag,
+            }).pipe(Effect.as(null)),
+          ),
+        )
+      : answered;
   if (!created) {
     return {
       status: "created" as const,
@@ -1434,8 +1541,12 @@ export const openChangeRequestFromBranch = Effect.fn("openPrFromBranch")(functio
     baseBranch: created.baseRefName,
     headBranch: created.headRefName,
     title: created.title,
+    ...(created.isDraft === undefined ? {} : { isDraft: created.isDraft }),
+    ...(answered?.intoDefaultBranch === undefined
+      ? {}
+      : { intoDefaultBranch: answered.intoDefaultBranch }),
   };
-});
+}, Effect.scoped);
 
 export const runChangeRequestStep = Effect.fn("runChangeRequestStep")(function* (
   input: OpenChangeRequestInput & {
@@ -1466,18 +1577,21 @@ export const runChangeRequestStep = Effect.fn("runChangeRequestStep")(function* 
         label: `Generating ${terms.shortLabel} content...`,
       });
       const baseRangeRef = yield* resolveBaseRangeRef(reads, cwd, baseRef);
-      const rangeContext = yield* reads.readRangeContext(cwd, baseRangeRef);
-      const policy = yield* resolveStylePolicy(reads.executeGit, cwd, settings);
-      const changeRequestTemplate =
-        settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
-          ? Option.getOrUndefined(
-              yield* provider.readChangeRequestTemplate({
-                cwd: reads.providerCwd,
-                treeish: baseRangeRef,
-              }),
-            )
-          : undefined;
-      const { history: threadContext, producedBy } = yield* readThreadContext(input.threadId);
+      const { rangeContext, policy, changeRequestTemplate, thread } = yield* Effect.all(
+        {
+          rangeContext: reads.readRangeContext(cwd, baseRangeRef),
+          policy: resolveStylePolicy(reads.executeGit, cwd, settings),
+          changeRequestTemplate:
+            settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
+              ? provider
+                  .readChangeRequestTemplate({ cwd: reads.providerCwd, treeish: baseRangeRef })
+                  .pipe(Effect.map(Option.getOrUndefined))
+              : Effect.undefined,
+          thread: readThreadContext(input.threadId),
+        },
+        { concurrency: "unbounded" },
+      );
+      const { history: threadContext, producedBy } = thread;
 
       return yield* textGeneration.generatePrContent({
         cwd,

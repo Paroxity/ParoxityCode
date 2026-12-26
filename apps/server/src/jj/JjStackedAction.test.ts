@@ -10,14 +10,16 @@ import { fakeSourceControlProvider } from "@t3tools/source-control-testing/fakeS
 
 import {
   GitCommandError,
-  SourceControlProviderError,
-  SourceControlProviderKind,
-  OrchestrationV2ThreadProjection,
-  ThreadId,
   TextGenerationError,
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts/sourceControl";
+import { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import type {
   ChangeRequestStepServices,

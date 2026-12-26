@@ -1,5 +1,5 @@
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
-  SourceControlProviderKind,
   type PullRequestActor,
   type PullRequestCapabilities,
   type PullRequestCheck,
@@ -7,7 +7,7 @@ import {
   type PullRequestCheckStatus,
   type PullRequestRoundSelection,
   type PullRequestViewerPermissions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { dedupeChecks, sortChecks } from "@t3tools/source-control-core/server/pullRequestChecks";
 import {
   PullRequestProviderError,

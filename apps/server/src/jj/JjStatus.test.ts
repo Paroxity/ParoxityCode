@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessOutputLimitError, VcsProcessTimeoutError } from "@t3tools/contracts";
+import { VcsProcessOutputLimitError, VcsProcessTimeoutError } from "@t3tools/contracts/vcs";
 import * as GitManager from "../git/GitManager.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";

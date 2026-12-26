@@ -1,4 +1,5 @@
-import type { EnvironmentId, VcsStatusResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import * as Option from "effect/Option";
 import {
   createVcsActionManager,
@@ -6,7 +7,8 @@ import {
   createVcsStatusRevalidationAtomFamily,
 } from "@t3tools/client-runtime/state/vcs";
 import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import {
   resolveVcsTerminology,
   supportsVcsActions,
@@ -41,8 +43,8 @@ export const chatGitStatusAtom = Atom.family((status: ReturnType<typeof vcsEnvir
   Atom.map(status, (result) => {
     const data = AsyncResult.getOrElse(result, () => null);
     if (data === null) return null;
-    const { isRepo, refName, hasWorkingTreeChanges, pr, vcs } = data;
-    return { isRepo, refName, hasWorkingTreeChanges, pr, vcs };
+    const { isRepo, refName, headSha, hasWorkingTreeChanges, pr, vcs } = data;
+    return { isRepo, refName, headSha, hasWorkingTreeChanges, pr, vcs };
   }).pipe(Atom.withEquality(Equal.equals)),
 );
 export const NO_CHAT_GIT_STATUS_ATOM: ReturnType<typeof chatGitStatusAtom> = Atom.make(null);

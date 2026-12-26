@@ -1,4 +1,5 @@
-import type { VcsDriverKind, VcsStatusLocalResult } from "@t3tools/contracts";
+import type { VcsDriverKind } from "@t3tools/contracts/vcs";
+import type { VcsStatusLocalResult } from "@t3tools/contracts/git";
 
 /**
  * Clients branch on `kind` to pick whole translated sentences. The nouns are English-only and

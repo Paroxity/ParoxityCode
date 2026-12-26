@@ -1,4 +1,4 @@
-import { type VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { JJ_VCS_TERMINOLOGY } from "@t3tools/shared/vcs";
@@ -264,6 +264,29 @@ describe("when: ref has no upstream configured", () => {
       label: "Publish repository",
       disabled: false,
     });
+  });
+
+  it("avoids push and PR actions when tracking a local branch with no remote", () => {
+    const localTracking = status({ hasPrimaryRemote: false, hasUpstream: true, aheadCount: 1 });
+    assert.deepEqual(
+      buildMenuItems(localTracking, false, false).map((item) => item.id),
+      ["commit"],
+    );
+    assert.deepEqual(
+      resolveQuickAction({ ...localTracking, hasWorkingTreeChanges: true }, false, false, false),
+      { kind: "run_action", action: "commit", label: "Commit", disabled: false },
+    );
+    const publish = { kind: "open_publish", label: "Publish repository", disabled: false };
+    assert.deepEqual(resolveQuickAction(localTracking, false, false, false), publish);
+    assert.deepEqual(
+      resolveQuickAction(
+        { ...localTracking, aheadCount: 0, aheadOfDefaultCount: 1 },
+        false,
+        false,
+        false,
+      ),
+      publish,
+    );
   });
 });
 

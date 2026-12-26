@@ -13,7 +13,7 @@ import {
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
   VcsProcessOutputLimitError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import * as ServerConfig from "../config.ts";
 import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";

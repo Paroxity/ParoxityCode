@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  MessageId,
-  type OrchestrationV2Checkpoint,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2Checkpoint } from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";

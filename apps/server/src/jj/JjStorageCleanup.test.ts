@@ -799,7 +799,7 @@ exec "$real_jj" "$@"
           let pruned = false;
           const pruning = yield* (
             action === "prune"
-              ? ops.pruneWorktrees({ cwd: root })
+              ? ops.pruneWorktrees({ cwd: root, path: cwd })
               : ops.removeWorktree({ cwd: root, path: path.join(repo.base, "missing-sibling") })
           ).pipe(
             Effect.tap(() =>

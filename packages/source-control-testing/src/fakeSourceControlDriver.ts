@@ -1,9 +1,9 @@
-import {
-  SourceControlProviderKind,
-  type PullRequestRound,
-  type PullRequestReviewCapabilities,
-  type PullRequestReviewerCapabilities,
-} from "@t3tools/contracts";
+import type {
+  PullRequestReviewCapabilities,
+  PullRequestReviewerCapabilities,
+  PullRequestRound,
+} from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,

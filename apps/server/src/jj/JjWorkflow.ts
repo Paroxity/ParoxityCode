@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { GitCommandError, type VcsStatusInput } from "@t3tools/contracts";
+import { GitCommandError, type VcsStatusInput } from "@t3tools/contracts/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { ServerConfig } from "../config.ts";

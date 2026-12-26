@@ -20,7 +20,7 @@ import {
   VcsProcessExitError,
   VcsRepositoryDetectionError,
   VcsUnsupportedOperationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
 import * as JjAvailability from "./JjAvailability.ts";
 import { makeJjCheckpointOps } from "./JjCheckpoints.ts";

@@ -124,9 +124,6 @@ jobs:
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.prepare.outputs.version }}"
 
-      - name: Install browser secret helper build libraries
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
-
       - name: Build JS bundle
         env:
           # Renames the app in the UI at build time; see scripts/lib/product-name.ts.
@@ -136,7 +133,7 @@ jobs:
           T3CODE_CLERK_JWT_TEMPLATE: ${{ needs.prepare.outputs.clerk_jwt_template }}
           T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ needs.prepare.outputs.clerk_cli_oauth_client_id }}
           T3CODE_RELAY_URL: ${{ needs.prepare.outputs.relay_url }}
-        run: vp run build:desktop
+        run: vp run build:desktop:bundle
 
       # As in release.yml: upload-artifact skips hidden files, and release-desktop.yml restores this one.
       - name: Stage web asset manifest

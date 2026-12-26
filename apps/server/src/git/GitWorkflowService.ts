@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 
+import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
   GitManagerError,
   GitCommandError,
@@ -16,12 +17,10 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
   type GitManagerServiceError,
-  type VcsError,
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
   type GitPullRequestRefInput,
   type VcsPullResult,
-  type VcsRemoveWorktreeInput,
   type GitResolvePullRequestResult,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -29,15 +28,20 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type { VcsError } from "@t3tools/contracts/vcs";
 
-import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as JjWorkflow from "../jj/JjWorkflow.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
+import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
+
+export interface GitWorkflowCheckoutOptions {
+  /** Runs inside the checkout lease before changing HEAD. */
+  readonly beforeCheckout?: Effect.Effect<void, GitCommandError>;
+}
 
 /**
  * The workflow surface every VCS kind implements. `GitWorkflowService` routes by kind; the Git and
@@ -124,10 +128,8 @@ export interface VcsWorkflowOps {
     { readonly commitSha: string; readonly remoteRefName: string } | null,
     GitCommandError
   >;
-  readonly removeWorktree: (input: VcsRemoveWorktreeInput) => Effect.Effect<void, GitCommandError>;
-  readonly pruneWorktrees: (input: {
-    readonly cwd: string;
-  }) => Effect.Effect<void, GitCommandError>;
+  readonly removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"];
+  readonly pruneWorktrees: GitVcsDriver.GitVcsDriver["Service"]["pruneWorktrees"];
   readonly deleteLocalBranch: (
     input: GitVcsDriver.GitDeleteLocalBranchInput,
   ) => Effect.Effect<void, GitCommandError>;
@@ -147,58 +149,72 @@ export interface VcsWorkflowOps {
 
 type WorkflowKind = "git" | "jj";
 
+/** Operations that can change HEAD. The router runs `beforeCheckout` for every kind, so no arm can drop it. */
+type CheckoutOps = {
+  readonly [Op in "preparePullRequestThread" | "createRef" | "switchRef"]: (
+    input: Parameters<VcsWorkflowOps[Op]>[0],
+    options?: GitWorkflowCheckoutOptions,
+  ) => ReturnType<VcsWorkflowOps[Op]>;
+};
+
 /** Routes every workflow call to the driver that owns the directory it names. */
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
-  VcsWorkflowOps & {
-    /** The repository root for a supported repository (Git, or colocated jj), else null. */
-    readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
-    readonly providerCwd: (cwd: string) => Effect.Effect<string, GitManagerServiceError>;
-    /** Pulls a clean default branch that is only behind; jj workspaces have none to pull. */
-    readonly autoPullDefaultBranch: (
-      cwd: string,
-      expectedBranch: string,
-    ) => Effect.Effect<
-      VcsPullResult | "checkout-changed" | "not-on-default-branch" | "working-tree-changes",
-      GitCommandError
-    >;
-    readonly committedBase: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
-    readonly listWorkspacePaths: (
-      cwd: string,
-    ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
-    readonly currentRefName: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
-    readonly validateWorkspace: (
-      projectCwd: string,
-      workspacePath: string | null,
-    ) => Effect.Effect<boolean, GitManagerServiceError>;
-    readonly upstreamDivergence: (cwd: string) => Effect.Effect<
-      {
-        readonly refName: string;
-        readonly aheadCount: number;
-        readonly behindCount: number;
-        readonly details: GitVcsDriver.GitRemoteStatusDetails;
-      } | null,
-      GitManagerServiceError
-    >;
-    readonly readStatusRefreshRefs: GitVcsDriver.GitVcsDriver["Service"]["readStatusRefreshRefs"];
-    readonly readStatusPoll: GitVcsDriver.GitVcsDriver["Service"]["readStatusPoll"];
-    readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
-    /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
-    readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
-    readonly updateWorktreeSubmodules: (input: {
-      readonly cwd: string;
-      readonly worktreePath: string;
-    }) => Effect.Effect<void, GitCommandError>;
-    readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
-    readonly resolvePublishedBranchRef: (
-      cwd: string,
-      branch: string,
-    ) => Effect.Effect<string | null, GitCommandError>;
-    readonly resolveDefaultBranchName: (
-      cwd: string,
-      remoteName: string,
-    ) => Effect.Effect<string | null, GitCommandError>;
-  }
+  Omit<VcsWorkflowOps, keyof CheckoutOps> &
+    CheckoutOps & {
+      /** The repository root for a supported repository (Git, or colocated jj), else null. */
+      readonly repositoryRoot: (
+        cwd: string,
+      ) => Effect.Effect<string | null, GitManagerServiceError>;
+      readonly providerCwd: (cwd: string) => Effect.Effect<string, GitManagerServiceError>;
+      /** Pulls a clean default branch that is only behind; jj workspaces have none to pull. */
+      readonly autoPullDefaultBranch: (
+        cwd: string,
+        expectedBranch: string,
+      ) => Effect.Effect<
+        VcsPullResult | "checkout-changed" | "not-on-default-branch" | "working-tree-changes",
+        GitCommandError
+      >;
+      readonly committedBase: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+      readonly listWorkspacePaths: (
+        cwd: string,
+      ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
+      readonly currentRefName: (
+        cwd: string,
+      ) => Effect.Effect<string | null, GitManagerServiceError>;
+      readonly validateWorkspace: (
+        projectCwd: string,
+        workspacePath: string | null,
+      ) => Effect.Effect<boolean, GitManagerServiceError>;
+      readonly upstreamDivergence: (cwd: string) => Effect.Effect<
+        {
+          readonly refName: string;
+          readonly aheadCount: number;
+          readonly behindCount: number;
+          readonly details: GitVcsDriver.GitRemoteStatusDetails;
+        } | null,
+        GitManagerServiceError
+      >;
+      readonly readStatusRefreshRefs: GitVcsDriver.GitVcsDriver["Service"]["readStatusRefreshRefs"];
+      readonly readStatusPoll: GitVcsDriver.GitVcsDriver["Service"]["readStatusPoll"];
+      readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
+      /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
+      readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
+      readonly prepareWorktreeCheckout: GitVcsDriver.GitVcsDriver["Service"]["prepareWorktreeCheckout"];
+      readonly updateWorktreeSubmodules: (input: {
+        readonly cwd: string;
+        readonly worktreePath: string;
+      }) => Effect.Effect<void, GitCommandError>;
+      readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+      readonly resolvePublishedBranchRef: (
+        cwd: string,
+        branch: string,
+      ) => Effect.Effect<string | null, GitCommandError>;
+      readonly resolveDefaultBranchName: (
+        cwd: string,
+        remoteName: string,
+      ) => Effect.Effect<string | null, GitCommandError>;
+    }
 >()("t3/git/GitWorkflowService") {}
 
 function nonRepositoryLocalStatus(): VcsStatusLocalResult {
@@ -252,25 +268,24 @@ type GitWorkflowManager = Pick<
   | "preparePullRequestThread"
   | "runStackedAction"
   | "createWorktree"
+  | "prepareWorktreeCheckout"
   | "updateWorktreeSubmodules"
 >;
 
 const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(function* (
   gitManager: GitWorkflowManager,
+  jjWorkflow: JjWorkflow.JjWorkflow["Service"],
+  jj: JjVcsDriver.JjVcsDriver["Service"],
 ) {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
+  const checkoutRoot = (rootPath: string) =>
+    fileSystem.realPath(rootPath).pipe(Effect.orElseSucceed(() => rootPath));
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
-    fileSystem.realPath(rootPath).pipe(
-      Effect.orElseSucceed(() => rootPath),
-      Effect.flatMap((cwd) => withGitCheckoutLease(cwd, effect)),
-    );
-
-  const jjWorkflow = yield* JjWorkflow.JjWorkflow;
-  const jj = yield* JjVcsDriver.JjVcsDriver;
+    checkoutRoot(rootPath).pipe(Effect.flatMap((cwd) => withGitCheckoutLease(cwd, effect)));
 
   // A T3 snapshot landing between a jj command's snapshot and its checkout leaves `@` divergent.
   const withJjCheckoutLease = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
@@ -279,6 +294,11 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       Effect.orElseSucceed(() => cwd),
       Effect.flatMap((workspaceRoot) => withCheckoutLease(workspaceRoot, effect)),
     );
+
+  const guarded = <A, E, R>(
+    options: GitWorkflowCheckoutOptions | undefined,
+    checkout: Effect.Effect<A, E, R>,
+  ) => (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(checkout));
 
   type WorkflowHandle = VcsDriverRegistry.VcsDriverHandle & { readonly kind: WorkflowKind };
 
@@ -702,7 +722,10 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             withCheckoutLease(
               handle.repository.rootPath,
               Effect.gen(function* () {
-                const local = yield* git.statusDetailsLocal(cwd);
+                const local = yield* git.statusDetailsLocal(cwd, {
+                  includeNumstat: false,
+                  fullStatCheck: true,
+                });
                 if (
                   !local.isRepo ||
                   local.branch !== expectedBranch ||
@@ -722,10 +745,15 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
       return route("GitWorkflowService.runStackedAction", workflowRouting, {
         git: (actionInput: GitRunStackedActionInput, handle) =>
-          withCheckoutLease(
-            handle.repository.rootPath,
-            gitManager.runStackedAction(actionInput, options),
+          checkoutRoot(handle.repository.rootPath).pipe(
+            Effect.flatMap((root) =>
+              withGitActionLease(root, (withLocalChanges) =>
+                gitManager.runStackedAction(actionInput, { ...options, withLocalChanges }),
+              ),
+            ),
           ),
+        // jj snapshots the working copy on every command, its push included, so a turn may not
+        // start until the whole action ends.
         jj: (actionInput: GitRunStackedActionInput) =>
           withJjCheckoutLease(actionInput.cwd, jjWorkflow.runStackedAction(actionInput, options)),
       })(input);
@@ -734,21 +762,24 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       git: gitManager.resolvePullRequest,
       jj: jjWorkflow.resolvePullRequest,
     }),
-    preparePullRequestThread: route(
-      "GitWorkflowService.preparePullRequestThread",
-      workflowRouting,
-      {
-        git: (input, handle) =>
-          input.mode === "local"
-            ? withCheckoutLease(
-                handle.repository.rootPath,
-                gitManager.preparePullRequestThread(input),
-              )
-            : gitManager.preparePullRequestThread(input),
-        jj: (input) =>
-          input.mode === "local"
-            ? withJjCheckoutLease(input.cwd, jjWorkflow.preparePullRequestThread(input))
-            : jjWorkflow.preparePullRequestThread(input),
+    preparePullRequestThread: Effect.fn("GitWorkflowService.preparePullRequestThread")(
+      function (input, options) {
+        return route("GitWorkflowService.preparePullRequestThread", workflowRouting, {
+          git: (threadInput: GitPreparePullRequestThreadInput, handle) =>
+            threadInput.mode === "local"
+              ? withCheckoutLease(
+                  handle.repository.rootPath,
+                  guarded(options, gitManager.preparePullRequestThread(threadInput)),
+                )
+              : gitManager.preparePullRequestThread(threadInput),
+          jj: (threadInput: GitPreparePullRequestThreadInput) =>
+            threadInput.mode === "local"
+              ? withJjCheckoutLease(
+                  threadInput.cwd,
+                  guarded(options, jjWorkflow.preparePullRequestThread(threadInput)),
+                )
+              : jjWorkflow.preparePullRequestThread(threadInput),
+        })(input);
       },
     ),
     listRefs: routeOr(
@@ -765,6 +796,15 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           jjWorkflow.createWorktree(worktreeInput, options),
       })(input);
     }),
+    // The prepared clone is a Git checkout, which a jj workspace never takes.
+    prepareWorktreeCheckout: Effect.fn("GitWorkflowService.prepareWorktreeCheckout")(
+      function* (cwd, refName) {
+        const handle = yield* detectForFacade(cwd);
+        return handle?.kind === "jj"
+          ? Effect.succeed(null)
+          : yield* gitManager.prepareWorktreeCheckout(cwd, refName);
+      },
+    ),
     // Submodules exist only in Git worktrees, including one inside a colocated jj project.
     updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
       function (input) {
@@ -910,22 +950,33 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       git: git.deleteLocalBranch,
       jj: jjWorkflow.deleteLocalBranch,
     }),
-    createRef: route("GitWorkflowService.createRef", commandRouting, {
-      git: (input, handle) =>
-        input.switchRef
-          ? withCheckoutLease(handle.repository.rootPath, git.createRef(input))
-          : git.createRef(input),
-      jj: (input) =>
-        input.switchRef
-          ? withJjCheckoutLease(input.cwd, jjWorkflow.createRef(input))
-          : jjWorkflow.createRef(input),
+    createRef: Effect.fn("GitWorkflowService.createRef")(function (input, options) {
+      return route("GitWorkflowService.createRef", commandRouting, {
+        git: (refInput: VcsCreateRefInput, handle) =>
+          refInput.switchRef
+            ? withCheckoutLease(
+                handle.repository.rootPath,
+                guarded(options, git.createRef(refInput)),
+              )
+            : git.createRef(refInput),
+        jj: (refInput: VcsCreateRefInput) =>
+          refInput.switchRef
+            ? withJjCheckoutLease(refInput.cwd, guarded(options, jjWorkflow.createRef(refInput)))
+            : jjWorkflow.createRef(refInput),
+      })(input);
     }),
     // The Git driver's `switchRef` needs a `Scope` the service closes locally; the declared type
     // carries none, and leaking it would reach every caller. The jj arm needs no scope.
-    switchRef: route("GitWorkflowService.switchRef", commandRouting, {
-      git: (input, handle) =>
-        withCheckoutLease(handle.repository.rootPath, Effect.scoped(git.switchRef(input))),
-      jj: (input) => withJjCheckoutLease(input.cwd, jjWorkflow.switchRef(input)),
+    switchRef: Effect.fn("GitWorkflowService.switchRef")(function (input, options) {
+      return route("GitWorkflowService.switchRef", commandRouting, {
+        git: (refInput: VcsSwitchRefInput, handle) =>
+          withCheckoutLease(
+            handle.repository.rootPath,
+            guarded(options, Effect.scoped(git.switchRef(refInput))),
+          ),
+        jj: (refInput: VcsSwitchRefInput) =>
+          withJjCheckoutLease(refInput.cwd, guarded(options, jjWorkflow.switchRef(refInput))),
+      })(input);
     }),
     renameBranch: route("GitWorkflowService.renameBranch", workflowRouting, {
       git: git.renameBranch,
@@ -937,32 +988,45 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
 /** @public */
 export const make = Effect.gen(function* () {
   const gitManager = yield* GitManager.GitManager;
-  return yield* makeWithGitManager(gitManager);
+  return yield* makeWithGitManager(
+    gitManager,
+    yield* JjWorkflow.JjWorkflow,
+    yield* JjVcsDriver.JjVcsDriver,
+  );
 });
 
 export const layer = Layer.effect(GitWorkflowService, make);
 
 /**
- * Git-only workflow layer backed directly by `GitVcsDriver` without requiring `GitManager`
- * (pull-request / stacked-action operations fail if called).
+ * Git-only workflow layer backed directly by `GitVcsDriver` without requiring `GitManager` or the
+ * Jujutsu services (pull-request, stacked-action and Jujutsu operations fail if called).
  */
 export const layerGitOnly = Layer.effect(
   GitWorkflowService,
   Effect.gen(function* () {
     const git = yield* GitVcsDriver.GitVcsDriver;
     const unsupported = (op: string) => Effect.die(`GitWorkflowService.layerGitOnly: ${op}`);
-    return yield* makeWithGitManager({
-      status: () => unsupported("status"),
-      localStatus: () => unsupported("localStatus"),
-      remoteStatus: () => unsupported("remoteStatus"),
-      invalidateLocalStatus: () => Effect.void,
-      invalidateRemoteStatus: () => Effect.void,
-      invalidateStatus: () => Effect.void,
-      resolvePullRequest: () => unsupported("resolvePullRequest"),
-      preparePullRequestThread: () => unsupported("preparePullRequestThread"),
-      runStackedAction: () => unsupported("runStackedAction"),
-      createWorktree: (input, options) => git.createWorktree(input, options),
-      updateWorktreeSubmodules: (input) => git.updateWorktreeSubmodules(input.worktreePath),
-    });
+    const unsupportedJj = <Service extends object>(name: string) =>
+      new Proxy({} as Service, {
+        get: (_, op) => () => unsupported(`${name}.${String(op)}`),
+      });
+    return yield* makeWithGitManager(
+      {
+        status: () => unsupported("status"),
+        localStatus: () => unsupported("localStatus"),
+        remoteStatus: () => unsupported("remoteStatus"),
+        invalidateLocalStatus: () => Effect.void,
+        invalidateRemoteStatus: () => Effect.void,
+        invalidateStatus: () => Effect.void,
+        resolvePullRequest: () => unsupported("resolvePullRequest"),
+        preparePullRequestThread: () => unsupported("preparePullRequestThread"),
+        runStackedAction: () => unsupported("runStackedAction"),
+        createWorktree: (input, options) => git.createWorktree(input, options),
+        prepareWorktreeCheckout: git.prepareWorktreeCheckout,
+        updateWorktreeSubmodules: (input) => git.updateWorktreeSubmodules(input.worktreePath),
+      },
+      unsupportedJj("JjWorkflow"),
+      unsupportedJj("JjVcsDriver"),
+    );
   }),
 );

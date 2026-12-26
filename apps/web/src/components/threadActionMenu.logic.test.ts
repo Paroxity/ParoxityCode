@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { JJ_VCS_TERMINOLOGY } from "@t3tools/shared/vcs";
 
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 
 import {
   buildSidebarThreadMenuItems,

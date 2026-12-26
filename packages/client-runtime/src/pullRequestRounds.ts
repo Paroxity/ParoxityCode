@@ -1,5 +1,5 @@
-import type { PullRequestRound, PullRequestRoundSelection } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import type { PullRequestRound, PullRequestRoundSelection } from "@t3tools/contracts/pullRequest";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export interface PullRequestRoundOption {
@@ -22,7 +22,7 @@ const latestRound = (rounds: ReadonlyArray<PullRequestRound> | undefined) =>
 /** Empty unless the host kept more than one round, the only case with a choice to make. */
 export function pullRequestRoundOptions(
   rounds: ReadonlyArray<PullRequestRound> | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<PullRequestRoundOption> {
   const latest = latestRound(rounds);
   const earlier = (rounds ?? [])

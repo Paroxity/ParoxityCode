@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderDriverKind } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
@@ -67,7 +68,6 @@ export function ComposerModelControl(props: {
         props.reportedSelection,
       )
     : null;
-  const fast = display?.speedLabel === "Fast" || display?.speedLabel === "Ultrafast";
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const providerNameLabel = badge
@@ -97,13 +97,14 @@ export function ComposerModelControl(props: {
       onPress={props.onPress}
       style={{ opacity: props.disabled ? 0.45 : 1 }}
     >
-      <View className="shrink-0 items-center justify-center" style={{ width: iconSize }}>
+      <View className="shrink-0 items-center justify-center" style={{ minWidth: iconSize }}>
         {badge?.showBadge ? (
           <ProviderInstanceIcon
             iconUrl={props.modelOption?.providerIconUrl}
             provider={props.modelOption?.providerDriver}
             displayName={badge.displayName}
             accentColor={badge.accentColor}
+            badgeText={badge.initials}
             showBadge
             surfaceColor={props.surfaceColor}
             size={iconSize}
@@ -133,7 +134,7 @@ export function ComposerModelControl(props: {
           {effort}
         </Text>
       ) : null}
-      {fast ? (
+      {display?.speedIcon ? (
         <SymbolView
           name="bolt.fill"
           size={props.size === "large" ? 13 : 11}

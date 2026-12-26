@@ -1,23 +1,27 @@
-import { assert, it } from "@effect/vitest";
+import * as NodeSqlite from "node:sqlite";
+import { assert, it, vi } from "@effect/vitest";
 import {
   CheckpointScopeId,
   NodeId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { limitCommandOutput } from "@t3tools/provider-core/server/handoffBudget";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -183,7 +187,7 @@ it.effect.each(["sqlite"] as const)(
         updatedAt: now,
         type: "command_execution" as const,
         input: "echo history",
-        output: "historical result",
+        output: "old output\n".repeat(10_000) + "historical result",
       };
       yield* store.apply({
         id: EventId.make("item-event"),
@@ -286,8 +290,18 @@ it.effect.each(["sqlite"] as const)(
       assert.equal(context.messages.find((m) => m.id === messageId)?.text, "Continue");
       assert.isTrue(context.hasConversation);
       assert.deepEqual(context.turnItems, []);
-      assert.deepEqual(yield* store.getTurnStartHistory(threadId), [item]);
-      assert.deepEqual(yield* store.getTurnStartHistory(threadId, [oldRunId]), [item]);
+      const [history] = yield* store.getTurnStartHistory(threadId);
+      assert.ok(history?.type === "command_execution" && history.output !== undefined);
+      assert.isBelow(history.output.length, 3_000);
+      assert.deepEqual(limitCommandOutput(history), limitCommandOutput(item));
+      assert.deepEqual(yield* store.getTurnStartHistory(threadId, [oldRunId]), [history]);
+      assert.deepEqual((yield* store.getProviderSwitchHistory(threadId))[0], history);
+      assert.equal(
+        yield* store.sumTurnStartHistory(threadId, (row) =>
+          row.type === "command_execution" ? (row.output?.length ?? 0) : 0,
+        ),
+        item.output.length,
+      );
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, [runId]), []);
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, []), []);
       const resultId = TurnItemId.make("interrupt-result");
@@ -403,6 +417,20 @@ it.effect.each(["sqlite"] as const)(
         )?.text,
         "Original request",
       );
+      const runsBefore = (yield* store.getTurnStartContext(threadId, runId)).runs;
+      yield* putRun({
+        ...run,
+        id: retryId,
+        ordinal: 2,
+        status: "failed",
+        manualContinuationOfRunId: oldRunId,
+      });
+      const runsAfter = (yield* store.getTurnStartContext(threadId, runId)).runs;
+      assert.equal(runsAfter.find((r) => r.id === retryId)?.status, "failed");
+      assert.strictEqual(
+        runsAfter.find((r) => r.id === oldRunId),
+        runsBefore.find((r) => r.id === oldRunId),
+      );
       const other = ThreadId.make("other");
       yield* putThread({ ...thread, id: other });
       assert.deepEqual((yield* store.getTurnStartContext(other, runId)).messages, []);
@@ -475,6 +503,39 @@ it.effect.each(["sqlite"] as const)(
           ],
         },
       });
+      yield* store.apply({
+        id: EventId.make("attachment:fetch-event"),
+        type: "turn-item.updated",
+        threadId,
+        runId: oldRunId,
+        occurredAt: now,
+        payload: {
+          ...item,
+          id: TurnItemId.make("attachment:fetch"),
+          type: "web_search",
+          results: [{ url: "https://example.com/docs", snippet: "page body" }],
+        },
+      });
+      const largeInputId = TurnItemId.make("large-command-input");
+      yield* store.apply({
+        id: EventId.make("large-command-input-event"),
+        type: "turn-item.updated",
+        threadId,
+        runId: oldRunId,
+        occurredAt: now,
+        payload: { ...item, id: largeInputId, input: "x".repeat(100_000), output: "ok" },
+      });
+      const switchItems = yield* store.getProviderSwitchHistory(threadId, [oldRunId]);
+      const largeInput = switchItems.find((entry) => entry.id === largeInputId);
+      assert.ok(largeInput && "type" in largeInput && largeInput.type === "command_execution");
+      assert.isBelow(largeInput.input.length, 10_000);
+      const tool = switchItems.find((entry) => entry.id === "attachment:recording");
+      assert.ok(tool && "type" in tool && tool.type === "dynamic_tool");
+      assert.equal(tool.toolName, "mcp__t3-code__preview_recording_stop");
+      assert.isUndefined(tool.output);
+      const fetch = switchItems.find((entry) => entry.id === "attachment:fetch");
+      assert.ok(fetch && "type" in fetch && fetch.type === "web_search");
+      assert.deepEqual(fetch.results, [{ url: "https://example.com/docs" }]);
       assert.deepEqual((yield* store.getThreadAttachmentIds(threadId)).toSorted(), [
         "answer-document",
         "answer-image",
@@ -482,5 +543,214 @@ it.effect.each(["sqlite"] as const)(
         "message-file",
         recordingId,
       ]);
+    }).pipe(Effect.provide(layerDatabase)),
+);
+
+it.effect(
+  "finds a thread's attachments without loading every tool output that names a marker",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:marker-text");
+      const pageId = "thread-marker-text-0b9f6c1e-3c1d-4f7a-9d2e-5a6b7c8d9e0f";
+      const putTool = (ordinal: number, toolName: string, output: unknown) =>
+        store.apply({
+          id: EventId.make(`marker-text:event:${ordinal}`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`marker-text:${ordinal}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "dynamic_tool",
+            toolName,
+            input: {},
+            output,
+          },
+        });
+      // Source code an agent read, which names the marker but renders nothing.
+      const content = `const htmlRender = 1;${"x".repeat(120_000)}`;
+      yield* Effect.forEach(
+        Array.from({ length: 200 }, (_, index) => index + 1),
+        (ordinal) => putTool(ordinal, "Read", { type: "text", file: { content } }),
+        { discard: true },
+      );
+      yield* putTool(201, "mcp__t3-code__html_render", {
+        htmlRender: { attachmentId: pageId, title: "Page", height: 400 },
+      });
+
+      const all = NodeSqlite.StatementSync.prototype.all;
+      let largestRead = 0;
+      const spy = vi.spyOn(NodeSqlite.StatementSync.prototype, "all").mockImplementation(function (
+        this: NodeSqlite.StatementSync,
+        ...params
+      ) {
+        const rows = Reflect.apply(all, this, params);
+        largestRead = Math.max(largestRead, JSON.stringify(rows).length);
+        return rows;
+      });
+      const attachmentIds = yield* store
+        .getThreadAttachmentIds(threadId)
+        .pipe(Effect.ensuring(Effect.sync(() => spy.mockRestore())));
+
+      assert.deepEqual(attachmentIds, [pageId]);
+      // The outputs total 24 MB. A page of them may be in memory, never all of them.
+      assert.isBelow(largestRead, 10_000_000);
+    }).pipe(Effect.provide(layerDatabase)),
+);
+
+it.effect("reads only a run node's errors for the rejected-input check", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:node-errors");
+    const runId = RunId.make("run:node-errors");
+    const otherRunId = RunId.make("run:node-errors-other");
+    const rootNodeId = NodeId.make("node:node-errors-root");
+    const childNodeId = NodeId.make("node:node-errors-child");
+    const base = {
+      threadId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+    };
+    const error = (id: string, runId: RunId, nodeId: NodeId, ordinal: number) => ({
+      ...base,
+      id: TurnItemId.make(id),
+      runId,
+      nodeId,
+      ordinal,
+      status: "failed" as const,
+      title: "Rejected",
+      type: "error" as const,
+      failure: {
+        class: "provider_error" as const,
+        message: "invalid_encrypted_content",
+        code: "invalid_encrypted_content",
+        retryable: null,
+      },
+    });
+    const wanted = error("item:root-error", runId, rootNodeId, 1);
+    const items = [
+      wanted,
+      error("item:child-error", runId, childNodeId, 2),
+      error("item:other-run-error", otherRunId, rootNodeId, 3),
+      {
+        ...base,
+        id: TurnItemId.make("item:root-command"),
+        runId,
+        nodeId: rootNodeId,
+        ordinal: 4,
+        status: "completed" as const,
+        title: "cmd",
+        type: "command_execution" as const,
+        input: "ls",
+        output: "",
+      },
+    ];
+    for (const payload of items) {
+      yield* store.apply({
+        id: EventId.make(`event:${payload.id}`),
+        type: "turn-item.updated",
+        threadId,
+        runId: payload.runId,
+        occurredAt: now,
+        payload,
+      });
+    }
+    assert.deepEqual(yield* store.getNodeErrorItems(threadId, runId, rootNodeId), [wanted]);
+  }).pipe(Effect.provide(layerDatabase)),
+);
+
+it.effect(
+  "turn start reads keep a thread's decoded runs when another thread starts in between",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("codex");
+      const seed = Effect.fn(function* (name: string) {
+        const threadId = ThreadId.make(`thread:${name}`);
+        const runId = RunId.make(`run:${name}`);
+        yield* store.apply({
+          id: EventId.make(`event:thread:${name}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: threadId,
+            projectId: ProjectId.make("project:alternating"),
+            title: name,
+            providerInstanceId: instanceId,
+            modelSelection: { instanceId, model: "test" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make(`event:run:${name}`),
+          type: "run.updated",
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId: instanceId,
+            modelSelection: { instanceId, model: "test" },
+            providerThreadId: null,
+            userMessageId: MessageId.make(`message:${name}`),
+            rootNodeId: NodeId.make(`root:${name}`),
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        return { threadId, runId };
+      });
+      const a = yield* seed("alternating-a");
+      const b = yield* seed("alternating-b");
+
+      const first = yield* store.getTurnStartContext(a.threadId, a.runId);
+      yield* store.getTurnStartContext(b.threadId, b.runId);
+      const again = yield* store.getTurnStartContext(a.threadId, a.runId);
+
+      assert.strictEqual(again.runs[0], first.runs[0]);
     }).pipe(Effect.provide(layerDatabase)),
 );

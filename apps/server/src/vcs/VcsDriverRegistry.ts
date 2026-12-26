@@ -7,14 +7,19 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import type { VcsDriverKind, VcsError, VcsRepositoryIdentity } from "@t3tools/contracts";
-import { VcsUnsupportedOperationError } from "@t3tools/contracts";
+import {
+  type VcsDriverKind,
+  type VcsError,
+  type VcsRepositoryIdentity,
+  VcsUnsupportedOperationError,
+} from "@t3tools/contracts/vcs";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as JjVcsDriver from "./JjVcsDriver.ts";
 import { jjBrokenReason, JJ_LINKED_GIT_WORKTREE_UNSUPPORTED_REASON } from "./JjAvailability.ts";
 import { findVcsMarkerRoot, isBareGitRepository, isGitLinkedWorktree } from "./JjRepo.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriver from "./VcsDriver.ts";
+import * as VcsProcess from "./VcsProcess.ts";
 
 const DETECTION_CACHE_CAPACITY = 2_048;
 // Cached hits still stat disk, so the TTL bounds only undetectable changes.
@@ -247,7 +252,13 @@ export const make = Effect.gen(function* () {
         return null;
       const requestedKind = yield* projectConfig.resolveKind(input);
       if (input.jjOnly && requestedKind === "git") return null;
-      const key = detectionCacheKey(input.cwd, normalizeDetectionKind(requestedKind));
+      const kind = normalizeDetectionKind(requestedKind);
+      // Submit must never join a speculative probe, which can be cancelled at any time.
+      if (yield* VcsProcess.CheckpointPreparation) {
+        const handle = yield* detectResolvedKind({ cwd: input.cwd, requestedKind: kind });
+        return yield* selectAvailableDriver(handle, { ...input, requestedKind });
+      }
+      const key = detectionCacheKey(input.cwd, kind);
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;
       const disk = yield* readDiskState(input.cwd, cached.handle.repository);

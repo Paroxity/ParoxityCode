@@ -8,11 +8,11 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import {
   GitCommandError,
   type VcsStatusInput,
-  type VcsError,
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import { type VcsError } from "@t3tools/contracts/vcs";
 
 import type * as GitManager from "../git/GitManager.ts";
 import type * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";

@@ -3,6 +3,8 @@ import {
   workspaceRelativeFilePath,
   newProjectFolderName,
   newProjectPath,
+  normalizeProjectPathForComparison,
+  normalizeProjectPathForDispatch,
   resolvePastedPath,
   resolveWorkspaceFilePath,
 } from "./path.ts";
@@ -30,6 +32,18 @@ describe("path helpers", () => {
     expect(resolveWorkspaceFilePath(path, root)).toBe(expected);
   });
 
+  it("keeps a drive-relative Windows path distinct from its root", () => {
+    expect(normalizeProjectPathForDispatch("C:")).toBe("C:");
+    expect(normalizeProjectPathForComparison("C:")).toBe("c:");
+    expect(normalizeProjectPathForComparison("C:")).not.toBe(
+      normalizeProjectPathForComparison("C:/"),
+    );
+    expect(normalizeProjectPathForComparison("C:/")).toBe(
+      normalizeProjectPathForComparison("C:\\"),
+    );
+    expect(normalizeProjectPathForDispatch("C:\\repo\\")).toBe("C:\\repo");
+  });
+
   it("names a new project's folder from any typed name", () => {
     expect(newProjectFolderName("Pinball Stats")).toBe("pinball-stats");
     expect(newProjectFolderName("  Café & Crème!  ")).toBe("cafe-creme");
@@ -51,6 +65,9 @@ describe("resolvePastedPath", () => {
   it.each([
     ["Finder, a space", "", "'/Users/me/Monarch Money'", "/Users/me/Monarch Money"],
     ["Finder, an apostrophe", "", "/Users/me/Bob\\'s\\ Stuff", "/Users/me/Bob's Stuff"],
+    ["Bash printf %q", "", "/work/Acme\\,\\ Inc", "/work/Acme, Inc"],
+    ["Bash escaped comma after three slashes", "", "///work/Acme\\,Inc", "///work/Acme,Inc"],
+    ["Bash escaped comma after the root", "", "/\\,work/repo", "/,work/repo"],
     ["Explorer, a drive", "", '"C:\\Users\\me\\My Code"', "C:\\Users\\me\\My Code"],
     ["after a prefilled folder", "~/", "~/'/Users/me/My Code'", "/Users/me/My Code"],
   ])("reads the path copied from %s", (_source, previous, next, expected) => {
@@ -60,6 +77,8 @@ describe("resolvePastedPath", () => {
   it.each([
     ["typing a separator", "/Users/me", "/Users/me/"],
     ["deleting", "/Users/me/", "/Users/me"],
+    ["mixed UNC share separator", "", "//host\\share\\team\\,notes"],
+    ["mixed UNC prefix", "", "/\\host/share/team\\,notes/repo"],
     ["Windows separators", "", "C:\\Users\\me\\code"],
   ])("keeps %s", (_case, previous, next) => {
     expect(resolvePastedPath(previous, next)).toBe(next);

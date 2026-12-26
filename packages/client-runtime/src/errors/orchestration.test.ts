@@ -1,9 +1,6 @@
-import {
-  CommandId,
-  GitCommandError,
-  OrchestrationV2ThreadLaunchError,
-  ProjectId,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import { OrchestrationV2ThreadLaunchError } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

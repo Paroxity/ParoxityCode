@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { SourceControlProviderKind, SourceControlRepositoryError } from "@t3tools/contracts";
+import {
+  SourceControlProviderKind,
+  SourceControlRepositoryError,
+} from "@t3tools/contracts/sourceControl";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

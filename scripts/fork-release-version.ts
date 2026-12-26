@@ -6,7 +6,8 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 // Fork release X.Y.Z carries respin N of upstream stable X.Y.P as Z = 10000 + 100·P + N. A plain
 // stable version classifies as Stable everywhere, and the offset keeps every fork version above, and

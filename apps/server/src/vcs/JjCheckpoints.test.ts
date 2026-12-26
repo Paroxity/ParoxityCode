@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { CheckpointRef, ThreadId, VcsProcessExitError } from "@t3tools/contracts";
+import { CheckpointRef, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Effect from "effect/Effect";

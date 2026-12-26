@@ -8,9 +8,9 @@ import * as Path from "effect/Path";
 import {
   SourceControlProviderError,
   SourceControlProviderKind,
-  ThreadId,
   type ChangeRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import * as GitManager from "../git/GitManager.ts";
 import type * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";

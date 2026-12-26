@@ -9,12 +9,14 @@ import {
   type ReviewDiffFileStat,
   type ReviewDiffPreviewInput,
   type ReviewDiffPreviewSource,
+} from "@t3tools/contracts/review";
+import {
   type VcsError,
-  type VcsStatusLocalResult,
   VcsProcessExitError,
   VcsProcessOutputReadError,
   VcsUnsupportedOperationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
+import { type VcsStatusLocalResult } from "@t3tools/contracts/git";
 import { parseReviewNumstat, PATCH_RENDER_PREFIX_ARGS } from "./GitVcsDriverCore.ts";
 import { EMPTY_TREE_OID, JJ_CONFLICT_PATHSPECS } from "./JjCheckpoints.ts";
 import { colocatedGitCommand, jjCommand } from "./JjProcess.ts";

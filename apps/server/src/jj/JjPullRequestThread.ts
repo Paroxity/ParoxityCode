@@ -6,8 +6,8 @@ import {
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
   type GitManagerServiceError,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 

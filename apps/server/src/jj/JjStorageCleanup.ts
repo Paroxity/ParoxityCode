@@ -1,4 +1,4 @@
-import type { WorktreeKeepWhen } from "@t3tools/contracts";
+import type { WorktreeKeepWhen } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,6 +11,7 @@ import * as JjVcsDriver from "../vcs/JjVcsDriver.ts";
 import { resolveWorkspaceRefName, workspaceNameForRef } from "../vcs/JjWorkspaceRef.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { forgetMissingGitWorktree } from "./JjWorkspaces.ts";
 
 class JjStorageCleanupRecoveryError extends Schema.TaggedError<JjStorageCleanupRecoveryError>()(
   "JjStorageCleanupRecoveryError",
@@ -410,11 +411,11 @@ export const removeJjStorageCleanup = Effect.fn("JjStorageCleanup.remove")(funct
                     forgotten = true;
                   }),
                 );
-                yield* JjProcess.colocatedGitCommand(
+                yield* forgetMissingGitWorktree(
                   process,
                   "JjStorageCleanup.remove",
                   { cwd: paths.mainWorkspaceRoot, gitDir },
-                  ["worktree", "prune", "--expire=now"],
+                  paths.workspaceRoot,
                 );
                 yield* driver.invalidateRepoCaches(paths.mainWorkspaceRoot);
                 yield* fileSystem.remove(temporary, { recursive: true });

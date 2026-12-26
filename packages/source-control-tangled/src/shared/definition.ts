@@ -1,8 +1,6 @@
-import {
-  makeProviderSettingsSchema,
-  SourceControlProviderKind,
-  TrimmedString,
-} from "@t3tools/contracts";
+import { makeProviderSettingsSchema } from "@t3tools/contracts/settings";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { TrimmedString } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {

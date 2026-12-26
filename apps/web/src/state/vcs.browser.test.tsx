@@ -1,7 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, type VcsStatusResult } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type VcsStatusResult } from "@t3tools/contracts/git";
 import { GIT_VCS_TERMINOLOGY, JJ_VCS_TERMINOLOGY } from "@t3tools/shared/vcs";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

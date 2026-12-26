@@ -8,7 +8,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 
-import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
@@ -98,14 +98,8 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
       timeoutMs: 30_000,
     });
 
-  const pruneGitWorktrees = (operation: string, gitDir: string, cwd: string) =>
-    JjProcess.colocatedGitCommand(
-      process,
-      operation,
-      { gitDir, workTree: cwd, cwd },
-      ["worktree", "prune"],
-      { allowNonZeroExit: true, timeoutMs: 15_000 },
-    ).pipe(Effect.ignore);
+  const forgetGitWorktree = (operation: string, gitDir: string, cwd: string, target: string) =>
+    forgetMissingGitWorktree(process, operation, { gitDir, cwd }, target).pipe(Effect.ignore);
 
   const removeIfOnlyJjMetadata = Effect.fn("JjWorkspaces.removeIfOnlyJjMetadata")(function* (
     directory: string,
@@ -228,7 +222,7 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
       // Forget cannot remove Git's registration when the directory was already deleted.
       yield* driver.withWorkspacePruneLock(
         paths.mainWorkspaceRoot,
-        pruneGitWorktrees(operation, paths.gitDir, paths.mainWorkspaceRoot),
+        forgetGitWorktree(operation, paths.gitDir, paths.mainWorkspaceRoot, existingRoot),
       );
     }
 
@@ -511,7 +505,7 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
         if (!directoryExists) {
           yield* driver.withWorkspacePruneLock(
             paths.mainWorkspaceRoot,
-            pruneGitWorktrees(operation, paths.gitDir, paths.mainWorkspaceRoot),
+            forgetGitWorktree(operation, paths.gitDir, paths.mainWorkspaceRoot, target),
           );
           return;
         }
@@ -540,7 +534,7 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
         yield* driver.invalidateRepoCaches(paths.mainWorkspaceRoot);
         yield* driver.withWorkspacePruneLock(
           paths.mainWorkspaceRoot,
-          pruneGitWorktrees(operation, paths.gitDir, paths.mainWorkspaceRoot),
+          forgetGitWorktree(operation, paths.gitDir, paths.mainWorkspaceRoot, matched.root),
         );
         return;
       }
@@ -606,10 +600,17 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
             .listWorkspaces(input.cwd)
             .pipe(mapJjFailure(operation, input.cwd, "Could not list Jujutsu workspaces."));
 
+          const target = yield* canonicalize(input.path);
+          const branchWorkspace =
+            input.branch === undefined ? null : workspaceNameForRef(input.branch);
+
           for (const workspace of workspaces) {
-            // The name filter keeps a user's own workspace on an unmounted volume registered; only
-            // directories T3 created are reclaimed. `default` can never match.
-            if (!isT3WorkspaceName(workspace.name)) {
+            // Any other missing workspace may be on a drive that is away. Only workspaces T3
+            // created are reclaimed, so `default` can never match.
+            if (
+              !isT3WorkspaceName(workspace.name) ||
+              (workspace.root !== target && workspace.name !== branchWorkspace)
+            ) {
               continue;
             }
             const present = yield* fileSystem
@@ -626,7 +627,28 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
 
           // A colocated repository can hold `git worktree` admin entries created before jj detection
           // was enabled, and nothing else reclaims them once the project routes to the jj arm.
-          yield* pruneGitWorktrees(operation, paths.gitDir, paths.mainWorkspaceRoot);
+          yield* forgetGitWorktree(operation, paths.gitDir, paths.mainWorkspaceRoot, target);
+          if (input.branch === undefined) return;
+          const held = yield* JjProcess.colocatedGitCommand(
+            process,
+            operation,
+            { gitDir: paths.gitDir, cwd: paths.mainWorkspaceRoot },
+            ["for-each-ref", "--format=%(refname)%00%(worktreepath)", `refs/heads/${input.branch}`],
+            { timeoutMs: 15_000 },
+          ).pipe(
+            // The pattern also matches refs under `<branch>/`.
+            Effect.map(
+              (result) =>
+                result.stdout
+                  .split("\n")
+                  .map((line) => line.split("\0"))
+                  .find(([refName]) => refName === `refs/heads/${input.branch}`)?.[1] ?? "",
+            ),
+            Effect.orElseSucceed(() => ""),
+          );
+          if (held !== "") {
+            yield* forgetGitWorktree(operation, paths.gitDir, paths.mainWorkspaceRoot, held);
+          }
         }),
       );
     },
@@ -634,6 +656,25 @@ export const makeJjWorkspaces = Effect.fn("JjWorkspaces.makeJjWorkspaces")(funct
 
   return { createWorktree, removeWorktree, pruneWorktrees };
 });
+
+/**
+ * Forgets the Git worktree registered at `target` when its folder is missing. `git worktree prune`
+ * would also forget worktrees on a drive that is away. The invalid value fails the status check Git
+ * makes only when the folder exists, so Git never deletes one.
+ */
+export const forgetMissingGitWorktree = (
+  process: VcsProcess.VcsProcess["Service"],
+  operation: string,
+  paths: { readonly gitDir: string; readonly cwd: string },
+  target: string,
+) =>
+  JjProcess.colocatedGitCommand(
+    process,
+    operation,
+    paths,
+    ["-c", "status.showUntrackedFiles=refuse", "worktree", "remove", "--", target],
+    { allowNonZeroExit: true, timeoutMs: 15_000 },
+  );
 
 /**
  * The per-thread PR base and upstream, written where git records them. A jj bookmark is

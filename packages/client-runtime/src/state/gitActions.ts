@@ -2,10 +2,10 @@ import type {
   GitRunStackedActionInput,
   GitStackedAction,
   VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
 import { resolveVcsUnsupportedReason, type VcsTerminology } from "@t3tools/shared/vcs";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
-import { mFallback, msg, select, part } from "gt-i18n";
+import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type GitActionIconName = "commit" | "push" | "pr";
@@ -153,7 +153,6 @@ export function resolveGitMenuItemStates(
   const hasChanges = gitStatus.hasWorkingTreeChanges;
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
-  const canReachRemote = gitStatus.hasUpstream || hasPrimaryRemote;
   const blocked = isBusy || resolveVcsUnsupportedReason(gitStatus) !== null;
   const canPush =
     !blocked &&
@@ -161,7 +160,7 @@ export function resolveGitMenuItemStates(
     (policy.pushWithChanges || !hasChanges) &&
     !isBehind &&
     gitStatus.aheadCount > 0 &&
-    canReachRemote;
+    hasPrimaryRemote;
   const canCreatePr =
     !blocked &&
     hasBranch &&
@@ -170,7 +169,7 @@ export function resolveGitMenuItemStates(
     !(gitStatus.vcs?.kind === "jj" && hasChanges) &&
     hasDefaultRefDelta(gitStatus) &&
     !isBehind &&
-    canReachRemote;
+    hasPrimaryRemote;
 
   const commit: GitMenuItemState = {
     id: "commit",
@@ -219,7 +218,7 @@ export function resolveGitQuickActionState(
   if (gitStatus.refName === null) return { kind: "show_hint", label: "commit", hint: "no_ref" };
 
   if (gitStatus.hasWorkingTreeChanges) {
-    if (isBehind || (!gitStatus.hasUpstream && !hasPrimaryRemote)) {
+    if (isBehind || !hasPrimaryRemote) {
       return { kind: "run_action", action: "commit", label: "commit" };
     }
     return hasOpenPr || isDefaultRef
@@ -227,11 +226,13 @@ export function resolveGitQuickActionState(
       : { kind: "run_action", action: "commit_push_pr", label: "commit_push_pr" };
   }
 
+  const noRemote: GitQuickActionState = policy.publishWithoutRemote
+    ? { kind: "open_publish" }
+    : { kind: "show_hint", label: "push", hint: "no_origin" };
+
   if (!gitStatus.hasUpstream) {
     if (!hasPrimaryRemote) {
-      if (policy.publishWithoutRemote) return { kind: "open_publish" };
-      if (hasOpenPr && !isAhead) return openPrOrUpToDate;
-      return { kind: "show_hint", label: "push", hint: "no_origin" };
+      return policy.viewOpenPr && hasOpenPr && !isAhead ? openPrOrUpToDate : noRemote;
     }
     if (!isAhead) {
       return hasOpenPr
@@ -246,6 +247,7 @@ export function resolveGitQuickActionState(
   if (isAhead && isBehind) return { kind: "show_hint", label: "sync", hint: "diverged" };
   if (isBehind) return { kind: "run_pull" };
   if (isAhead) {
+    if (!hasPrimaryRemote) return noRemote;
     if (hasOpenPr || isDefaultRef) {
       return {
         kind: "run_action",
@@ -257,6 +259,7 @@ export function resolveGitQuickActionState(
   }
   if (hasOpenPr) return openPrOrUpToDate;
   if (hasDefaultRefDelta(gitStatus) && !isDefaultRef) {
+    if (!hasPrimaryRemote) return noRemote;
     return { kind: "run_action", action: "create_pr", label: "create_pr" };
   }
   return upToDate;
@@ -278,7 +281,6 @@ export function resolveGitActionDisabledReason(input: {
   const hasBranch = gitStatus.refName !== null;
   const hasChanges = gitStatus.hasWorkingTreeChanges;
   const isBehind = gitStatus.behindCount > 0;
-  const hasRemote = gitStatus.hasUpstream || hasPrimaryRemote;
 
   if (item.id === "commit") return hasChanges ? "commit_unavailable" : "commit_clean";
 
@@ -286,7 +288,7 @@ export function resolveGitActionDisabledReason(input: {
     if (!hasBranch) return "push_no_ref";
     if (hasChanges && !policy.pushWithChanges) return "push_dirty";
     if (isBehind) return "push_behind";
-    if (!hasRemote) return "push_no_origin";
+    if (!hasPrimaryRemote) return "push_no_origin";
     if (gitStatus.aheadCount <= 0) return "push_nothing";
     return "push_unavailable";
   }
@@ -294,7 +296,7 @@ export function resolveGitActionDisabledReason(input: {
   if (gitStatus.pr?.state === "open") return "view_pr_unavailable";
   if (!hasBranch) return "pr_no_ref";
   if (gitStatus.vcs?.kind === "jj" && hasChanges) return "pr_dirty";
-  if (!hasRemote) return "pr_no_origin";
+  if (!hasPrimaryRemote) return "pr_no_origin";
   if (!hasDefaultRefDelta(gitStatus)) return "pr_nothing";
   if (isBehind) return "pr_behind";
   return "pr_unavailable";
@@ -304,7 +306,7 @@ export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
   hasOriginRemote = true,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): GitActionMenuItem[] {
   const terminology = changeRequestTerminologyFor(gitStatus);
   return resolveGitMenuItemStates(gitStatus, isBusy, hasOriginRemote, MOBILE_GIT_ACTION_POLICY).map(
@@ -328,7 +330,7 @@ export function resolveQuickAction(
   isBusy: boolean,
   isDefaultBranch = false,
   hasOriginRemote = true,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): GitQuickAction {
   const state = resolveGitQuickActionState(
     gitStatus,
@@ -445,7 +447,7 @@ export function getGitActionDisabledReason(
     isBusy: boolean;
     hasOriginRemote: boolean;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const { gitStatus } = input;
   const reason = resolveGitActionDisabledReason({
@@ -566,7 +568,7 @@ export function resolveDefaultBranchActionDialogCopy(
     terminology: ChangeRequestTerminology;
     vcsTerminology?: VcsTerminology;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): DefaultBranchActionDialogCopy {
   const branchLabel = input.branchName;
   const { shortLabel, shortLabelWithArticle } = input.terminology;

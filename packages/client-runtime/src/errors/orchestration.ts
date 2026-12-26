@@ -1,10 +1,8 @@
-import {
-  GitCommandError,
-  OrchestrationDispatchCommandError,
-  OrchestrationV2ThreadLaunchError,
-} from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
+import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
+import { OrchestrationV2ThreadLaunchError } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { thrownErrorMessage } from "./translatable.ts";
@@ -29,7 +27,7 @@ export function wasBootstrapThreadNotCreated(error: unknown): boolean {
 export function vcsOperationErrorMessage(
   error: unknown,
   fallback: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (isGitCommandError(error) && error.reason === "unsupported_repository") {
     return error.detail;
